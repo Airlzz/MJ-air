@@ -1,0 +1,697 @@
+import RealityKit
+import UIKit
+
+/// 牌桌上一个人需要具备的能力（程序人偶和写实人物都实现它）。
+@MainActor
+protocol TablePerson: AnyObject {
+    var effectors: [Entity] { get }
+    var lookTarget: SIMD3<Float>? { get set }
+    func world(_ local: SIMD3<Float>) -> SIMD3<Float>
+    func restPoint(_ side: Int) -> SIMD3<Float>
+    func update(dt: Float)
+    func setFirstPerson(_ on: Bool)
+    var body: Entity { get }
+    /// 手指：0 = 自然搭着，1 = 捏牌。
+    func setGrip(_ side: Int, _ amount: Float)
+    func talk(_ seconds: Float)
+    /// 表情：1 = 笑，-1 = 苦着脸，持续几秒后恢复。
+    func setMood(_ value: Float, seconds: Float)
+    /// 翻腕：0 = 掌心朝下，1 = 手侧立（端详牌、把牌立起来时）。
+    func setRoll(_ side: Int, _ amount: Float)
+    /// 托腮：手举到脸边，掌心朝自己。
+    func setRaise(_ side: Int, _ amount: Float)
+    /// 桌上大家在留意的地方（刚打出的牌、正在摸牌的人）。人物自己决定看不看、看多久。
+    func setInterest(_ p: SIMD3<Float>?)
+    /// 身子往后靠（负）或往前凑（正），过几秒自己恢复。
+    func setPosture(_ lean: Float, seconds: Float)
+    var habit: Habit { get }
+}
+
+/// 每个人打牌的习惯。
+struct Habit {
+    var tempo: Double = 1            // 动作快慢，大 = 慢
+    var slap: Float = 0.3            // 出牌时拍桌子的概率
+    var flick: Float = 0.3           // 随手滑出去的概率
+    var fidget: Double = 1           // 小动作多少
+    var sway: Float = 1              // 身体晃动幅度
+    var rest: [SIMD3<Float>] = [[0.17, 0.030, 0.505], [0.11, 0.030, 0.485], [0.23, 0.032, 0.495]]   // 手平时搁在哪（右手；左手镜像）
+
+    static let all: [Habit] = [
+        Habit(tempo: 0.95, slap: 0.15, flick: 0.45, fidget: 0.8),
+        Habit(tempo: 1.18, slap: 0.12, flick: 0.18, fidget: 0.6, sway: 0.8, rest: [[0.15, 0.030, 0.505], [0.08, 0.034, 0.490], [0.20, 0.030, 0.505]]),
+        Habit(tempo: 1.0, slap: 0.08, flick: 0.40, fidget: 1.3, sway: 1.1, rest: [[0.13, 0.030, 0.500], [0.07, 0.034, 0.485], [0.19, 0.030, 0.490]]),
+        Habit(tempo: 0.86, slap: 0.60, flick: 0.22, fidget: 1.1, sway: 1.35, rest: [[0.20, 0.030, 0.500], [0.26, 0.034, 0.480], [0.14, 0.030, 0.505]]),
+    ]
+}
+
+extension Character: TablePerson {
+    var body: Entity { root }
+    func setGrip(_ side: Int, _ amount: Float) {}
+    func talk(_ seconds: Float) {}
+    func setMood(_ value: Float, seconds: Float) {}
+    func setRoll(_ side: Int, _ amount: Float) {}
+    func setRaise(_ side: Int, _ amount: Float) {}
+    func setInterest(_ p: SIMD3<Float>?) {}
+    func setPosture(_ lean: Float, seconds: Float) {}
+    var habit: Habit { Habit() }
+}
+
+/// 写实人物（Microsoft Rocketbox，MIT 协议）。
+/// 模型是站立 T 字姿势，带 3ds Max Biped 骨骼。这里每帧改写关节：
+/// 坐姿（大腿前伸、小腿下垂）、上身前倾、两段骨 IK 让手落到目标点、头转向关注点。
+@MainActor
+final class RealCharacter: TablePerson {
+    let seat: Int
+    let root = Entity()           // 座位坐标系（座位在 +z，面向桌心）
+    private let holder = Entity() // 把模型的轴向、单位、位置对齐到座位
+    let effectors = [Entity(), Entity()]
+    var lookTarget: SIMD3<Float>?
+
+    private var masks: [String: TextureResource] = [:]      // 头发、眉毛、睫毛的透明贴图
+    private var skinned: [ModelEntity] = []
+    private var model: ModelEntity!
+    private var names: [String] = []
+    private var parent: [Int] = []
+    private var bind: [Transform] = []
+    private var local: [Transform] = []
+    private var remap: [[Int]] = []   // 每个蒙皮网格的关节顺序 → 主骨架索引
+
+    private struct Joints {
+        var pelvis = -1, spine = -1, spine1 = -1, spine2 = -1, neck = -1, head = -1
+        var upper = [-1, -1], fore = [-1, -1], hand = [-1, -1], finger = [-1, -1]
+        var thigh = [-1, -1], calf = [-1, -1], foot = [-1, -1]
+    }
+    private var j = Joints()
+    private var lean: Float = 0.1
+    private var headTurn = simd_quatf(angle: 0, axis: [0, 1, 0])
+    private var firstPerson = false
+    private var breathe: Float = 0
+    private let seatRot: simd_quatf
+    var body: Entity { root }
+
+    // 手指与表情：轴和位移都在绑定姿势下算好，存成“父关节坐标系”里的常量
+    private struct Finger { var joint: Int; var axis: SIMD3<Float>; var rest: Float; var grip: Float; var thumb = false; var across: SIMD3<Float>? = nil }
+    private struct FacePart { var joint: Int; var up: SIMD3<Float>; var out: SIMD3<Float> }   // 各 = 一个眼裂高度
+    private var fingers: [[Finger]] = [[], []]
+    private var face: [String: FacePart] = [:]
+    private var palmLocal: [SIMD3<Float>?] = [nil, nil]      // 掌心朝向（手关节坐标系）
+    /// 由表情形变换算来的平移骨：权重 1 时要移动的位移（已在父关节坐标系里）。
+    private var morphs: [String: (joint: Int, offset: SIMD3<Float>)] = [:]
+    private var lids: [String: (Int, SIMD3<Float>)] = [:]
+    private var lidClose: Float = 0.42      // 合眼要转的角度，因模型而异
+    private var gaze: Float = 0.03          // 眼珠略往下看牌
+    private var jawAxis = SIMD3<Float>(1, 0, 0)
+    private var grip: [Float] = [0, 0], gripGoal: [Float] = [0, 0]
+    private var blinkIn: Float = Float.random(in: 0.5...4), blinkT: Float = -1
+    private var talkLeft: Float = 0, mouth: Float = 0
+    private var moodGoal: Float = 0, moodLeft: Float = 0, mood: Float = 0
+
+    static func load(seat: Int, resource: String, parent: Entity) async -> RealCharacter? {
+        guard let url = Bundle.main.url(forResource: resource, withExtension: "usdz", subdirectory: "Characters")
+                ?? Bundle.main.url(forResource: resource, withExtension: "usdz") else { return nil }
+        guard let loaded = try? await Entity(contentsOf: url) else { return nil }
+        let c = RealCharacter(seat: seat)
+        if let a = ["seat3_beard": Float(0.50), "seat0_pink": 0.88, "seat2_yuki": 0.69][resource] { c.lidClose = a }
+        for k in ["hair", "brow", "lash", "glas", "bear"] {
+            let n = resource + "_" + k
+            if let u = Bundle.main.url(forResource: n, withExtension: "png") ?? Bundle.main.url(forResource: n, withExtension: "png", subdirectory: "Characters") {
+                c.masks[k] = try? await TextureResource(contentsOf: u, options: .init(semantic: .raw))
+            }
+        }
+        guard c.attach(loaded) else { return nil }
+        parent.addChild(c.root)
+        for e in c.effectors { parent.addChild(e) }
+        for side in 0..<2 { c.effectors[side].position = c.restPoint(side) }
+        return c
+    }
+
+    private init(seat: Int) {
+        self.seat = seat
+        seatRot = simd_quatf(angle: Float(seat) * .pi / 2, axis: [0, 1, 0])
+        root.orientation = seatRot
+        root.addChild(holder)
+    }
+
+    // MARK: 装载与对齐
+
+    private static func key(_ path: String) -> String {
+        let last = path.split(separator: "/").last.map(String.init) ?? path
+        return last.lowercased().filter { $0.isLetter || $0.isNumber }
+    }
+
+    private func attach(_ loaded: Entity) -> Bool {
+        holder.addChild(loaded)
+        func collect(_ e: Entity) {
+            if let m = e as? ModelEntity, !m.jointNames.isEmpty { skinned.append(m) }
+            for c in e.children { collect(c) }
+        }
+        collect(loaded)
+        guard let main = skinned.max(by: { $0.jointNames.count < $1.jointNames.count }) else { return false }
+        model = main
+        names = main.jointNames
+        bind = main.jointTransforms
+        local = bind
+        parent = names.map { n in
+            let p = n.split(separator: "/").dropLast().joined(separator: "/")
+            return names.firstIndex(of: p) ?? -1
+        }
+        setupFingersAndFace(find: { k in self.names.map(Self.key).firstIndex(of: k) ?? -1 })
+        remap = skinned.map { m in m.jointNames.map { names.firstIndex(of: $0) ?? -1 } }
+
+        let keys = names.map(Self.key)
+        func find(_ k: String) -> Int { keys.firstIndex(of: k) ?? -1 }
+        j.pelvis = find("bip01pelvis"); j.spine = find("bip01spine"); j.spine1 = find("bip01spine1")
+        j.spine2 = find("bip01spine2"); j.neck = find("bip01neck"); j.head = find("bip01head")
+        for (i, s) in ["l", "r"].enumerated() {
+            j.upper[i] = find("bip01\(s)upperarm"); j.fore[i] = find("bip01\(s)forearm")
+            j.hand[i] = find("bip01\(s)hand"); j.finger[i] = find("bip01\(s)finger2")
+            j.thigh[i] = find("bip01\(s)thigh"); j.calf[i] = find("bip01\(s)calf"); j.foot[i] = find("bip01\(s)foot")
+        }
+        let need = [j.pelvis, j.spine, j.head, j.upper[0], j.upper[1], j.fore[0], j.fore[1], j.hand[0], j.hand[1],
+                    j.thigh[0], j.thigh[1], j.calf[0], j.calf[1]]
+        guard need.allSatisfy({ $0 >= 0 }) else {
+            print("骨骼名不匹配：\(keys.prefix(12))")
+            return false
+        }
+
+        // 站立绑定姿势下，在 holder 空间里量出上、右方向和身高，算出对齐用的旋转和缩放
+        let M = modelMatrices()
+        func hp(_ i: Int) -> SIMD3<Float> { model.convert(position: pos(M[i]), to: holder) }
+        let up = simd_normalize(hp(j.head) - hp(j.pelvis))
+        var right = hp(j.upper[1]) - hp(j.upper[0])
+        right = simd_normalize(right - simd_dot(right, up) * up)
+        let fwd = simd_cross(right, up)
+        let S = simd_float3x3(right, up, fwd)
+        let q = simd_quatf(S.transpose)
+        let torso = simd_length(hp(j.head) - hp(j.pelvis))
+        let scale = 0.62 / max(torso, 1e-4)   // 骨盆到头顶约 62cm
+        let loadedT = loaded.transform
+        let wrapper = Entity()
+        holder.addChild(wrapper)
+        loaded.removeFromParent()
+        wrapper.addChild(loaded)
+        loaded.transform = loadedT
+        wrapper.orientation = q
+        wrapper.scale = SIMD3(repeating: scale)
+        // 骨盆放到椅面上
+        let pelvisNow = model.convert(position: pos(M[j.pelvis]), to: holder)
+        wrapper.position = SIMD3<Float>(0, 0.55, 0.80) - pelvisNow
+        calibratePinch()
+        for m in skinned {
+            m.components.set(GroundingShadowComponent(castsShadow: true))
+            // 头发用透明裁切（边缘清楚、不会排序闪烁），眉毛睫毛用半透明
+            if var mc = m.model {
+                mc.materials = mc.materials.map { mat in
+                    guard var pbr = mat as? PhysicallyBasedMaterial else { return mat }
+                    let part = String((pbr.name ?? "").prefix(4))      // RealityKit 会把各部位并成一个网格，只能按材质名认
+                    pbr.metallic = .init(floatLiteral: 0)
+                    pbr.specular = .init(floatLiteral: 0.4)
+                    if let t = masks[part] {
+                        pbr.blending = .transparent(opacity: .init(scale: 1, texture: .init(t)))
+                        // 镜片要真的半透明，其余用裁切
+                        pbr.opacityThreshold = part == "glas" ? nil : part == "hair" ? 0.16 : part == "brow" ? 0.10 : part == "bear" ? 0.30 : 0.25
+                        pbr.faceCulling = .none
+                    } else {
+                        pbr.blending = .opaque
+                    }
+                    return pbr
+                }
+                m.model = mc
+            }
+        }
+        return true
+    }
+
+    // MARK: 手指与表情
+
+    private func setupFingersAndFace(find: (String) -> Int) {
+        let M = modelMatrices()
+        func inParent(_ i: Int, _ v: SIMD3<Float>) -> SIMD3<Float> {       // 方向：模型空间 → 父关节空间
+            parent[i] >= 0 ? rot(M[parent[i]]).inverse.act(v) : v
+        }
+        for (s, c) in ["l", "r"].enumerated() {
+            let index = find("bip01\(c)finger1"), pinky = find("bip01\(c)finger4"), mid = find("bip01\(c)finger2"), mid1 = find("bip01\(c)finger21")
+            guard index >= 0, pinky >= 0, mid >= 0, mid1 >= 0 else { continue }
+            let dir = simd_normalize(pos(M[mid1]) - pos(M[mid]))
+            let across = simd_normalize(pos(M[index]) - pos(M[pinky]))     // 小指 → 食指
+            let palm = simd_normalize(s == 0 ? simd_cross(dir, across) : simd_cross(across, dir))
+            let curl = simd_normalize(simd_cross(dir, palm))
+            if j.hand[s] >= 0 { palmLocal[s] = rot(M[j.hand[s]]).inverse.act(palm) }
+            for f in 1...4 {
+                let loose = Float(f - 1) * 0.05
+                for (seg, rest, hold) in [("", 0.16 + loose, 0.34 + loose), ("1", 0.28 + loose, 0.62), ("2", 0.18, 0.40)] as [(String, Float, Float)] {
+                    let i = find("bip01\(c)finger\(f)\(seg)")
+                    if i >= 0 { fingers[s].append(Finger(joint: i, axis: inParent(i, curl), rest: rest, grip: hold)) }
+                }
+            }
+            let t0 = find("bip01\(c)finger0"), t1 = find("bip01\(c)finger01"), t2 = find("bip01\(c)finger02")
+            if t0 >= 0, t1 >= 0, t2 >= 0 {
+                let td = simd_normalize(pos(M[t1]) - pos(M[t0]))
+                let axis = simd_normalize(simd_cross(td, simd_normalize(palm - across * 0.4)))
+                for (i, r, g) in [(t0, 0.10, 0.42), (t1, 0.08, 0.25), (t2, 0.10, 0.30)] as [(Int, Float, Float)] {
+                    // 拇指根部还能绕手掌的长轴转过来，跟其他手指对捏
+                    fingers[s].append(Finger(joint: i, axis: inParent(i, axis), rest: r, grip: g, thumb: true, across: i == t0 ? inParent(i, s == 0 ? -dir : dir) : nil))
+                }
+            }
+        }
+        for (s, c) in ["l", "r"].enumerated() {
+            let t = [("01", "02"), ("11", "12"), ("21", "22")].map { (find("bip01\(c)finger" + $0.0), find("bip01\(c)finger" + $0.1)) }
+            if t.allSatisfy({ $0.0 >= 0 && $0.1 >= 0 }) { tips[s] = t }
+        }
+        for n in ["blink", "jawopen", "smilel", "smiler", "browup"] {
+            let i = find("morph" + n), e = find("morphend" + n)
+            if i >= 0, e >= 0 { morphs[n] = (i, bind[i].rotation.act(bind[i].scale * bind[e].translation)) }
+        }
+        let eyeL = find("bip01leye"), eyeR = find("bip01reye"), pelvis = find("bip01pelvis"), head = find("bip01head")
+        guard eyeL >= 0, eyeR >= 0, pelvis >= 0, head >= 0 else { return }
+        let between = pos(M[eyeL]) - pos(M[eyeR])
+        let unit = simd_length(between) * 0.17                              // 眼裂高度当作单位长度
+        var upV = pos(M[head]) - pos(M[pelvis])
+        upV -= simd_dot(upV, simd_normalize(between)) * simd_normalize(between)
+        upV = simd_normalize(upV) * unit
+        let leftV = simd_normalize(between) * unit
+        for side in ["l", "r"] {                                            // 眼皮骨的转轴在眼球中心，转动就是开合
+            for part in ["lidtop", "lidbottom", "eye"] {
+                let i = find("bip01\(side)\(part)")
+                if i >= 0 { lids[side + part] = (i, inParent(i, simd_normalize(leftV))) }
+            }
+        }
+        func offset(_ i: Int, _ v: SIMD3<Float>) -> SIMD3<Float> {
+            guard parent[i] >= 0 else { return v }
+            let m = M[parent[i]]
+            let a = simd_float3x3(SIMD3(m.columns.0.x, m.columns.0.y, m.columns.0.z), SIMD3(m.columns.1.x, m.columns.1.y, m.columns.1.z),
+                                  SIMD3(m.columns.2.x, m.columns.2.y, m.columns.2.z))
+            return a.inverse * v
+        }
+        for n in ["mouthcorner", "cheek", "innereyebrow", "outereyebrow", "upperlip"] {
+            for side in ["l", "r"] {
+                let i = find("bip01\(side)\(n)")
+                if i >= 0 { face[side + n] = FacePart(joint: i, up: offset(i, upV), out: offset(i, side == "l" ? leftV : -leftV)) }
+            }
+        }
+        let jaw = find("bip01mjaw")
+        if jaw >= 0 {
+            face["jaw"] = FacePart(joint: jaw, up: .zero, out: .zero)
+            jawAxis = inParent(jaw, simd_normalize(leftV))
+        }
+    }
+
+    /// 0.3 以上表示“用指尖”：目标点对准拇指和食指、中指之间；以下表示“用手掌”。
+    func setGrip(_ side: Int, _ amount: Float) { gripGoal[side] = amount; pinchGoal[side] = amount >= 0.3 ? 1 : 0 }
+    private var pinch: [Float] = [0, 0], pinchGoal: [Float] = [0, 0]
+    private var tips: [[(Int, Int)]] = [[], []]             // 每只手：拇指、食指、中指的（中节，末节）
+    private var curlScale: [Float] = [1, 1], thumbScale: [Float] = [1, 1], oppose: [Float] = [0, 0]
+
+    private func bend(_ f: Finger, _ s: Int, _ g: Float, wobble: Float = 0) -> simd_quatf {
+        let a = f.rest + (f.grip * (f.thumb ? thumbScale[s] : curlScale[s]) - f.rest) * g + wobble
+        var q = simd_quatf(angle: a, axis: f.axis) * bind[f.joint].rotation
+        if let x = f.across { q = simd_quatf(angle: oppose[s] * g, axis: x) * q }
+        return q
+    }
+
+    private func tip(_ t: (Int, Int)) -> SIMD3<Float> {     // 末节关节再往前一节就是指尖
+        let a = seatPos(t.0), b = seatPos(t.1)
+        return b + (b - a) * 0.85
+    }
+    /// 拇指尖和食指、中指尖的中点：牌就该在这里。
+    private func pinchPoint(_ s: Int) -> SIMD3<Float>? {
+        guard tips[s].count == 3 else { return nil }
+        return tip(tips[s][0]) * 0.5 + (tip(tips[s][1]) + tip(tips[s][2])) * 0.25
+    }
+    /// 各人手大小不同：试出手指该弯多少，捏合时指尖间距正好一张牌宽。
+    private func calibratePinch() {
+        for s in 0..<2 where tips[s].count == 3 {
+            var best: (cost: Float, gap: Float, c: Float, t: Float, o: Float) = (9, 0, 1, 1, 0)
+            for c in stride(from: Float(0.7), through: 2.0, by: 0.15) {
+                for t in stride(from: Float(0), through: 3, by: 0.5) {
+                    for o in stride(from: Float(-1.2), through: 1.2, by: 0.2) {
+                        curlScale[s] = c; thumbScale[s] = t; oppose[s] = o
+                        for f in fingers[s] { local[f.joint].rotation = bend(f, s, 1) }
+                        let gap = simd_length(tip(tips[s][0]) - (tip(tips[s][1]) + tip(tips[s][2])) / 2)
+                        let cost = abs(gap - 0.034) + 0.002 * abs(c - 1.2) + 0.0015 * abs(t - 1) + 0.002 * abs(o)      // 够用就行，别把手指掰得太夸张
+                        if cost < best.cost { best = (cost, gap, c, t, o) }
+                    }
+                }
+            }
+            (curlScale[s], thumbScale[s], oppose[s]) = (best.c, best.t, best.o)
+            #if targetEnvironment(simulator)
+            print("MJ pinch seat \(seat) side \(s) gap \(best.gap) curl \(best.c) thumb \(best.t) oppose \(best.o)")
+            #endif
+        }
+        local = bind
+    }
+    func talk(_ seconds: Float) { talkLeft = max(talkLeft, seconds) }
+    func setMood(_ value: Float, seconds: Float) { moodGoal = value; moodLeft = seconds }
+
+    private func poseFingers(dt: Float) {
+        for s in 0..<2 {
+            grip[s] += (gripGoal[s] - grip[s]) * min(1, dt * 14)
+            for f in fingers[s] {
+                let w = (f.rest * 0.55 * drift(30 + Float(f.joint % 5) * 3.1 + Float(s) * 9, 1.1)) * max(0, 1 - grip[s] * 1.5)
+                local[f.joint].rotation = bend(f, s, grip[s], wobble: w)
+            }
+        }
+    }
+
+    private func poseFace(dt: Float) {
+        // 眨眼：2~6 秒一次，闭合约 0.16 秒，偶尔连眨两下
+        blinkIn -= dt
+        if blinkIn <= 0 { blinkT = 0; blinkIn = Int.random(in: 0..<6) == 0 ? 0.28 : Float.random(in: 2...6) }
+        var lid: Float = 0
+        if blinkT >= 0 {
+            blinkT += dt
+            lid = max(0, sin(min(1, blinkT / 0.17) * .pi))
+            if blinkT > 0.17 { blinkT = -1 }
+        }
+        moodLeft -= dt
+        if moodLeft <= 0 { moodGoal = 0 }
+        mood += (moodGoal - mood) * min(1, dt * 5)
+        talkLeft -= dt
+        let open: Float = talkLeft > 0 ? 0.35 + 0.65 * abs(sin(breathe * 17)) : 0
+        mouth += (open - mouth) * min(1, dt * 22)
+
+        #if targetEnvironment(simulator)
+        switch ProcessInfo.processInfo.environment["MJ_FACE"] {     // 调试：固定表情
+        case "smile": mood = 1; lid = 0
+        case "sad": mood = -1; lid = 0
+        case "blink": lid = 1
+        case "talk": mouth = 1
+        default: break
+        }
+        #endif
+        let happy = max(0, mood), sad = max(0, -mood)
+        func move(_ name: String, up: Float, out: Float = 0) {
+            for side in ["l", "r"] {
+                guard let p = face[side + name] else { continue }
+                local[p.joint].translation = bind[p.joint].translation + p.up * up + p.out * out
+            }
+        }
+        func morph(_ n: String, _ w: Float) {
+            if let m = morphs[n] { local[m.joint].translation = bind[m.joint].translation + m.offset * w }
+        }
+        morph("blink", min(1, lid + 0.10 * happy))
+        morph("jawopen", 0.42 * mouth + 0.04 * happy)
+        morph("smilel", 0.85 * happy - 0.35 * sad)
+        morph("smiler", 0.85 * happy - 0.35 * sad)
+        morph("browup", 0.25 * happy + 0.55 * sad)
+        for side in ["l", "r"] {
+            func turn(_ n: String, _ a: Float) {
+                if let (i, ax) = lids[side + n] { local[i].rotation = simd_quatf(angle: a, axis: ax) * bind[i].rotation }
+            }
+            turn("lidtop", lidClose * lid + 0.06 * happy)
+            turn("lidbottom", -0.10 * lid - 0.10 * happy)
+            turn("eye", gaze)
+        }
+        move("mouthcorner", up: 0.30 * happy - 0.16 * sad, out: 0.26 * happy - 0.06 * mouth)
+        move("cheek", up: 0.16 * happy)
+        move("upperlip", up: 0.06 * happy + 0.04 * mouth)
+        move("innereyebrow", up: 0.24 + 0.10 * happy + 0.20 * sad)
+        move("outereyebrow", up: 0.08 * happy - 0.05 * sad)
+        if let jaw = face["jaw"] {
+            local[jaw.joint].rotation = simd_quatf(angle: Self.jawSign * (0.13 * mouth + 0.02 * happy), axis: jawAxis) * bind[jaw.joint].rotation
+        }
+    }
+    private static let jawSign: Float = 1
+
+    // MARK: 活人感：重心、视线、手腕
+
+    var habit: Habit { Habit.all[seat % 4] }
+    func setRoll(_ side: Int, _ amount: Float) { rollGoal[side] = amount }
+    func setRaise(_ side: Int, _ amount: Float) { raiseGoal[side] = amount }
+    func setInterest(_ p: SIMD3<Float>?) {
+        interest = p
+        // 大多数时候过一小会儿才瞟过去，有时根本不看
+        if p != nil, Float.random(in: 0...1) < 0.7 { glanceIn = min(glanceIn, Float.random(in: 0.12...0.55)); nextIsInterest = true }
+    }
+    func setPosture(_ lean: Float, seconds: Float) { postureGoal = lean; postureLeft = seconds }
+
+    private var rollGoal: [Float] = [0, 0], roll: [Float] = [0, 0]
+    private var raiseGoal: [Float] = [0, 0], raise: [Float] = [0, 0]
+    private var interest: SIMD3<Float>?
+    private var glance = SIMD3<Float>(0, 0.8, 0.39), glanceIn: Float = 1, nextIsInterest = false
+    private var focus = SIMD3<Float>(0, 0.78, 0.3), focusVel = SIMD3<Float>()
+    private var postureGoal: Float = 0, postureLeft: Float = 0
+    private var shift = SIMD3<Float>(), shiftVel = SIMD3<Float>(), shiftGoal = SIMD3<Float>(), shiftIn: Float = 0   // x=左右歪 y=转 z=前后
+    private var leanVel: Float = 0, twist: Float = 0, headTilt: Float = 0, headTiltGoal: Float = 0
+    private var lastHand: [SIMD3<Float>?] = [nil, nil], handVel = [SIMD3<Float>(), SIMD3<Float>()]
+    private let phase = Float.random(in: 0...100)
+
+    /// 缓慢、不重复的起伏（几个不成倍数的正弦叠加）。
+    private func drift(_ k: Float, _ rate: Float = 1) -> Float {
+        let t = (breathe + phase) * rate + k * 17.3
+        return (sin(t * 0.53) + 0.6 * sin(t * 1.17 + 1.3) + 0.35 * sin(t * 2.31 + 2.1)) / 1.95
+    }
+
+    /// 弹簧跟随：有惯性，起步和停下都不突兀。
+    private static func spring<V: SIMD>(_ x: inout V, _ v: inout V, to g: V, _ w: Float, _ dt: Float) where V.Scalar == Float {
+        let h = min(dt, 0.05)
+        v += ((g - x) * (w * w) - v * (2 * w)) * h
+        x += v * h
+    }
+
+    /// 没有明确要看的东西时，自己决定看哪：多半看自己的牌，也看河里、看别人。
+    private func wander(dt: Float) {
+        glanceIn -= dt
+        guard glanceIn <= 0 else { return }
+        let r = Float.random(in: 0...1)
+        if nextIsInterest, let p = interest {
+            glance = seatRot.inverse.act(p); nextIsInterest = false
+            glanceIn = Float.random(in: 0.6...1.6)
+        } else if r < 0.56 {                                                     // 自己的牌，从左扫到右
+            glance = [Float.random(in: -0.26...0.12), Dim.tableY + 0.02, 0.39]
+            glanceIn = Float.random(in: 0.7...2.4)
+        } else if r < 0.80 {                                                     // 河里
+            glance = [Float.random(in: -0.16...0.16), Dim.tableY, Float.random(in: -0.18...0.2)]
+            glanceIn = Float.random(in: 0.5...1.4)
+        } else {                                                                 // 看某个牌友
+            glance = [SIMD3<Float>(0.72, 1.12, 0), SIMD3(-0.72, 1.12, 0), SIMD3(0.03, 1.12, -0.72)].randomElement()!
+            glanceIn = Float.random(in: 0.6...1.5)
+        }
+        headTiltGoal = Float.random(in: -0.07...0.07)
+    }
+
+    // MARK: 骨骼工具
+
+    private func pos(_ m: simd_float4x4) -> SIMD3<Float> { SIMD3(m.columns.3.x, m.columns.3.y, m.columns.3.z) }
+
+    private func modelMatrices() -> [simd_float4x4] {
+        var M = [simd_float4x4](repeating: matrix_identity_float4x4, count: names.count)
+        for i in 0..<names.count {
+            let l = local[i].matrix
+            M[i] = parent[i] >= 0 ? M[parent[i]] * l : l
+        }
+        return M
+    }
+
+    private func rot(_ m: simd_float4x4) -> simd_quatf {
+        let c0 = simd_normalize(SIMD3(m.columns.0.x, m.columns.0.y, m.columns.0.z))
+        let c1 = simd_normalize(SIMD3(m.columns.1.x, m.columns.1.y, m.columns.1.z))
+        let c2 = simd_normalize(SIMD3(m.columns.2.x, m.columns.2.y, m.columns.2.z))
+        return simd_quatf(simd_float3x3(c0, c1, c2))
+    }
+
+    /// 单个关节的模型空间矩阵（只沿父链算，比全身重算便宜得多）。
+    private func chain(_ i: Int) -> simd_float4x4 {
+        var m = local[i].matrix, p = parent[i]
+        while p >= 0 { m = local[p].matrix * m; p = parent[p] }
+        return m
+    }
+
+    private func turnJoint(_ i: Int, _ q: simd_quatf) {
+        let cur = rot(chain(i)), par = parent[i] >= 0 ? rot(chain(parent[i])) : simd_quatf(angle: 0, axis: [0, 1, 0])
+        local[i].rotation = simd_normalize(par.inverse * (q * cur))
+    }
+
+    /// 在模型空间对关节 i 施加旋转 q（绕它自己的位置），换算回局部旋转。
+    private func applyModelRotation(_ i: Int, _ q: simd_quatf, _ M: [simd_float4x4]) {
+        let cur = rot(M[i])
+        let parentRot = parent[i] >= 0 ? rot(M[parent[i]]) : simd_quatf(angle: 0, axis: [0, 1, 0])
+        local[i].rotation = simd_normalize(parentRot.inverse * (q * cur))
+    }
+
+    /// 让关节 i 指向子关节 c 的方向变成 seatDir（座位坐标里的方向）。
+    private func aim(_ i: Int, child c: Int, seatDir: SIMD3<Float>) {
+        let from = simd_normalize(pos(chain(c)) - pos(chain(i)))
+        let to = simd_normalize(model.convert(direction: simd_normalize(seatDir), from: root))
+        turnJoint(i, Character.rotation(from: from, to: to))
+    }
+
+    private func seatPos(_ i: Int) -> SIMD3<Float> {
+        model.convert(position: pos(chain(i)), to: root)
+    }
+
+    // MARK: TablePerson
+
+    func world(_ l: SIMD3<Float>) -> SIMD3<Float> { seatRot.act(l) }
+
+    func restPoint(_ side: Int) -> SIMD3<Float> {
+        // 第一人称时手收在桌沿下（大腿上），不挡自己的牌
+        if firstPerson { return world([side == 0 ? -0.2 : 0.2, Dim.tableY - 0.08, 0.6]) }
+        let p = habit.rest.randomElement()!
+        return world([(side == 0 ? -1 : 1) * p.x + Float.random(in: -0.012...0.012), Dim.tableY + p.y, p.z + Float.random(in: -0.008...0.008)])
+    }
+
+    func setFirstPerson(_ on: Bool) {
+        firstPerson = on
+        for side in 0..<2 { effectors[side].position = restPoint(side) }
+    }
+
+    func update(dt: Float) {
+        guard model != nil else { return }
+        breathe += dt
+        local = bind
+
+        // 坐姿
+        for s in 0..<2 {
+            let sx: Float = s == 0 ? -1 : 1
+            aim(j.thigh[s], child: j.calf[s], seatDir: [sx * 0.08, -0.12, -1])
+            aim(j.calf[s], child: j.foot[s], seatDir: [0, -1, -0.12])
+        }
+
+        // 前倾：手要够得越远，身子探得越多
+        var need: Float = 0
+        let shoulderRest = SIMD3<Float>(0, 1.0, 0.74)
+        for e in effectors {
+            let t = seatRot.inverse.act(e.position(relativeTo: nil))
+            need = max(need, simd_length(SIMD2(t.x - shoulderRest.x, t.z - shoulderRest.z)))
+        }
+        postureLeft -= dt
+        if postureLeft <= 0 { postureGoal = 0 }
+        shiftIn -= dt                                                             // 隔一阵换个坐姿
+        if shiftIn <= 0 {
+            shiftIn = Float.random(in: 5...14)
+            shiftGoal = SIMD3(Float.random(in: -0.045...0.045), Float.random(in: -0.06...0.06), Float.random(in: -0.04...0.07)) * habit.sway
+        }
+        Self.spring(&shift, &shiftVel, to: shiftGoal, 1.8, dt)
+        let target = max(0.08 + shift.z + postureGoal, min(0.6, (need - 0.40) * 1.2))
+        let h = min(dt, 0.05)
+        leanVel += ((target - lean) * 64 - leanVel * 16) * h
+        lean += leanVel * h
+        let breath = sin(breathe * 1.45 + phase) * 0.011 + drift(1) * 0.010 * habit.sway
+        // 伸哪只手，肩膀就跟着送过去
+        var reachOut: [Float] = [0, 0]
+        for s in 0..<2 { let t = seatRot.inverse.act(effectors[s].position(relativeTo: nil)); reachOut[s] = max(0, min(0.45, 0.46 - t.z)) * (raise[s] < 0.3 ? 1 : 0) }
+        twist += ((reachOut[1] - reachOut[0]) * 0.55 + shift.y + drift(2) * 0.018 * habit.sway - twist) * min(1, dt * 7)
+        let leanAxis = model.convert(direction: [1, 0, 0], from: root)
+        var M = modelMatrices()
+        // 这套骨骼的大腿挂在第一节脊柱下，所以前倾转上段脊柱，腿不受影响
+        let leanJoint = j.spine1 >= 0 ? j.spine1 : j.spine
+        let upAxis = simd_normalize(model.convert(direction: [0, 1, 0], from: root)), sideAxis = simd_normalize(model.convert(direction: [0, 0, 1], from: root))
+        applyModelRotation(leanJoint, simd_quatf(angle: -(lean + breath), axis: simd_normalize(leanAxis))
+                           * simd_quatf(angle: twist, axis: upAxis) * simd_quatf(angle: shift.x + drift(3) * 0.010 * habit.sway, axis: sideAxis), M)
+
+        poseFingers(dt: dt)
+        if !firstPerson { poseFace(dt: dt) }
+
+        // 手臂 IK
+        for s in 0..<2 {
+            roll[s] += (rollGoal[s] - roll[s]) * min(1, dt * 11)
+            pinch[s] += (pinchGoal[s] - pinch[s]) * min(1, dt * 12)
+            raise[s] += (raiseGoal[s] - raise[s]) * min(1, dt * 5)
+            let p = seatRot.inverse.act(effectors[s].position(relativeTo: nil))
+            if let l = lastHand[s], dt > 0.0005 { handVel[s] += ((p - l) / dt - handVel[s]) * min(1, dt * 16) }
+            lastHand[s] = p
+            solveArm(s)
+        }
+
+        // 头：转向关注点（限制幅度）
+        M = modelMatrices()
+        let headSeat = model.convert(position: pos(M[j.head]), to: root)
+        wander(dt: dt)
+        let goal = (lookTarget.map { seatRot.inverse.act($0) } ?? glance) + SIMD3(drift(4, 1.7), drift(5, 1.4), drift(6, 1.5)) * 0.018
+        Self.spring(&focus, &focusVel, to: goal, 8.5, dt)
+        let want = simd_normalize(focus - headSeat)
+        let fwd = SIMD3<Float>(0, -0.35, -1)
+        var turn = Character.rotation(from: simd_normalize(fwd), to: want)
+        turn = simd_slerp(simd_quatf(angle: 0, axis: [0, 1, 0]), turn, 0.72)
+        headTilt += (headTiltGoal + 0.16 * (raise[0] - raise[1]) - headTilt) * min(1, dt * 2.5)
+        turn = turn * simd_quatf(angle: headTilt, axis: [0, 0, 1])
+        headTurn = simd_slerp(headTurn, turn, min(1, dt * 18))
+        let axisModel = model.convert(direction: headTurn.axis, from: root)
+        if simd_length(axisModel) > 1e-4 && abs(headTurn.angle) > 1e-4 {
+            applyModelRotation(j.head, simd_quatf(angle: headTurn.angle, axis: simd_normalize(axisModel)), M)
+        }
+
+        // 第一人称：把头缩没，免得挡镜头
+        if firstPerson { local[j.head].scale = SIMD3(repeating: 0.001) }
+
+        for (k, m) in skinned.enumerated() {
+            let map = remap[k]
+            var t = m.jointTransforms
+            for idx in 0..<t.count where map[idx] >= 0 { t[idx] = local[map[idx]] }
+            m.jointTransforms = t
+        }
+    }
+
+    /// 绕 axis 转动 joint，让掌心转向下方（略朝内）。
+    private func rollPalm(_ s: Int, joint: Int, axis: SIMD3<Float>, share: Float) {
+        guard let pl = palmLocal[s] else { return }
+        let now = simd_normalize(model.convert(direction: rot(chain(j.hand[s])).act(pl), to: root))
+        func flat(_ v: SIMD3<Float>) -> SIMD3<Float> { simd_normalize(v - simd_dot(v, axis) * axis) }
+        let inn: Float = s == 0 ? 1 : -1
+        let down = SIMD3<Float>(inn * (0.22 + 1.5 * roll[s]), -1, 0)
+        let a = flat(now), b = flat(simd_mix(down, SIMD3<Float>(inn * 0.75, 0, 0.65), SIMD3(repeating: raise[s])))
+        let angle = atan2(simd_dot(simd_cross(a, b), axis), simd_dot(a, b)) * share
+        let ax = simd_normalize(model.convert(direction: axis, from: root))
+        turnJoint(joint, simd_quatf(angle: angle, axis: ax))
+    }
+
+    private func solveArm(_ s: Int) {
+        let S = seatPos(j.upper[s])
+        let E0 = seatPos(j.fore[s])
+        let W0 = seatPos(j.hand[s])
+        let a = simd_length(E0 - S)
+        let b = simd_length(W0 - E0)
+        // 掌心是目标点，手腕在掌心后面约 6cm、略高
+        let g = grip[s]      // 捏牌时手腕抬高、靠后，让指尖落在牌上
+        let free = 1 - min(1, g * 1.4)                                            // 空手时才有细微晃动，拿着牌时手要稳
+        let fs = Float(s) * 7
+        var T = seatRot.inverse.act(effectors[s].position(relativeTo: nil)) + SIMD3(drift(10 + fs, 1.3), 0.3 * abs(drift(11 + fs, 1.6)), drift(12 + fs, 1.2)) * 0.0045 * free
+        if raise[s] > 0.001 {       // 托腮：手跟着头走
+            let chin = seatPos(j.head) + SIMD3<Float>(s == 0 ? -0.055 : 0.055, 0.0, -0.075)
+            T = simd_mix(T, chin, SIMD3(repeating: raise[s]))
+        }
+        var horiz = T - S
+        horiz.y = 0
+        let hdir = simd_length(horiz) > 1e-3 ? simd_normalize(horiz) : SIMD3<Float>(0, 0, -1)
+        // 手腕有惯性：手往前送时手掌拖在后面，停下时甩过去一点
+        let lag = simd_clamp(-handVel[s] * 0.16, SIMD3(repeating: -0.30), SIMD3(repeating: 0.30)) * (1 - 0.55 * g)
+        let lift = raise[s]
+        let cup = simd_normalize(SIMD3<Float>(s == 0 ? 0.25 : -0.25, 0.95, 0.12))          // 托腮时手指朝上
+        let handDir = simd_normalize(simd_mix(hdir + SIMD3<Float>(0, -0.24 - 0.12 * g, 0) + lag, cup, SIMD3(repeating: lift)))
+        var wrist = simd_mix(T - hdir * (0.07 + 0.055 * g) + SIMD3<Float>(0, 0.020 + 0.036 * g, 0), T - cup * 0.085, SIMD3(repeating: lift))
+        let tile = T - SIMD3<Float>(0, 0.028 - 0.006, 0)            // 目标点比牌心高 2.8cm；指尖捏在牌心略偏上
+        let hold = pinch[s] * (1 - lift)
+        poseArm(s, S: S, a: a, b: b, wrist: wrist, handDir: handDir, lift: lift, fs: fs)
+        if hold > 0.01 {
+            for _ in 0..<2 {
+                guard let p = pinchPoint(s) else { break }
+                wrist += (tile - p) * hold
+                poseArm(s, S: S, a: a, b: b, wrist: wrist, handDir: handDir, lift: lift, fs: fs)
+            }
+        }
+    }
+
+    private func poseArm(_ s: Int, S: SIMD3<Float>, a: Float, b: Float, wrist: SIMD3<Float>, handDir: SIMD3<Float>, lift: Float, fs: Float) {
+        var d = simd_length(wrist - S)
+        let u = d > 1e-4 ? (wrist - S) / d : SIMD3<Float>(0, -1, 0)
+        d = max(abs(a - b) + 0.01, min(a + b - 0.005, d))
+        let cosA = max(-1, min(1, (a * a + d * d - b * b) / (2 * a * d)))
+        let sinA = sqrt(max(0, 1 - cosA * cosA))
+        let sx: Float = s == 0 ? -1 : 1
+        var p = SIMD3<Float>(sx * (1.0 - 0.5 * lift), -0.25 - 0.8 * lift + 0.12 * drift(20 + fs, 0.8), 0.55)
+        p -= simd_dot(p, u) * u
+        p = simd_normalize(p)
+        let E = S + u * (a * cosA) + p * (a * sinA)
+        aim(j.upper[s], child: j.fore[s], seatDir: E - S)
+        aim(j.fore[s], child: j.hand[s], seatDir: (S + u * d) - E)
+        if j.finger[s] >= 0 {
+            aim(j.hand[s], child: j.finger[s], seatDir: handDir)
+            // 翻腕让掌心朝下：前臂先转一半，手再补足，袖口不会拧成麻花
+            for (joint, axis, share) in [(j.fore[s], (S + u * d) - E, Float(0.55)), (j.hand[s], handDir, Float(1))] {
+                if joint == j.hand[s] { aim(joint, child: j.finger[s], seatDir: handDir) }
+                rollPalm(s, joint: joint, axis: simd_normalize(axis), share: share)
+            }
+        }
+    }
+}

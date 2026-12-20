@@ -1,0 +1,707 @@
+import RealityKit
+import SwiftUI
+import UIKit
+import MahjongCore
+
+/// 场景里每个座位“看起来”的状态。由游戏事件一步步更新（联网后客户端也只靠事件）。
+struct SeatModel {
+    var hand: [Tile] = []
+    var drawn: Tile?
+    var melds: [Meld] = []
+    var discards: [Tile] = []
+    var flowers: [Tile] = []
+    var winTiles: [Tile] = []
+    var revealed = false
+}
+
+enum CameraMode: Int, CaseIterable, Identifiable {
+    case seat, overhead, cinematic, free, lookUp
+    /// 坐在自己位子上看（不画自己的头，名牌固定在屏幕边上）
+    var isFirstPerson: Bool { self == .seat || self == .lookUp }
+    static let menuOrder: [CameraMode] = [.seat, .lookUp, .overhead, .cinematic, .free]
+    var id: Int { rawValue }
+    var title: String {
+        switch self {
+        case .seat: return "本家"
+        case .overhead: return "俯视"
+        case .cinematic: return "侧位"
+        case .free: return "自由"
+        case .lookUp: return "抬头（看得到牌友的脸）"
+        }
+    }
+}
+
+@MainActor
+final class TableScene {
+    let root = Entity()
+    let animator = Animator()
+    let factory = TileFactory()
+    let camera = PerspectiveCamera()
+    private(set) var room: RoomBuilder.Handles?
+    private var subscription: EventSubscription?
+
+    private(set) var entities: [Int: Entity] = [:]
+    private(set) var tiles: [Int: Tile] = [:]
+    private var dice: [Entity] = []
+    private let tilesRoot = Entity()
+
+    var seats = Array(repeating: SeatModel(), count: 4) { didSet { facesDirty = true } }
+    var horses: [Tile] = [] { didSet { facesDirty = true } }
+    private var facesDirty = true
+    private var shownFaces: Set<Int> = []
+    var horseHits: Set<Int> = []
+    var humanSeat = 0
+    var selected: Int?
+    var raised: Set<Int> = []
+    var wildKind: TileKind?
+
+    // 牌墙
+    private var wallTransforms: [Int: Transform] = [:]   // tile id -> 牌墙里的位置
+    /// 河牌落下后的位置：真人随手一丢，落在哪就是哪，之后不再整理。
+    var discardPlacement: [Int: Transform] = [:]
+    private(set) var characters: [any TablePerson] = []
+    /// 写实人物模型，男女相错：本家（粉发女）、王叔（西装男）、李姐（彩发女）、阿强（大胡子）
+    /// 大胡子模型不放进公开仓库（来源授权不确定），没有这个文件时用自己生成的阿强
+    static let hasBeard = Bundle.main.url(forResource: "seat3_beard", withExtension: "usdz", subdirectory: "Characters") != nil
+        || Bundle.main.url(forResource: "seat3_beard", withExtension: "usdz") != nil
+    static let characterResources = ["seat0_pink", "seat1_suit", "seat2_yuki", hasBeard ? "seat3_beard" : "seat3_qiang"]
+    private var showcaseOn = false
+    // 小动作：每个座位同一时间最多一个，正式动作一来就让路
+    var gestures: [Task<Void, Never>?] = [nil, nil, nil, nil]
+    var fiddled: [Set<Int>] = [[], [], [], []]           // 正被小动作挪动的牌，排版时先不管
+    var lastAction: [TimeInterval] = [0, 0, 0, 0]
+    var nextFidget: [TimeInterval] = [4, 6, 5, 7]
+    var turnNow: Int?
+    /// 环境光：房间的 HDR 全景。每个实体都要登记接收。
+    private let iblSource = Entity()
+    static let iblExponent: Float = 1.9
+
+    func receiveLight(_ e: Entity) {
+        guard room?.environment != nil else { return }
+        e.components.set(ImageBasedLightReceiverComponent(imageBasedLight: iblSource))
+        for c in e.children { receiveLight(c) }
+    }
+
+    // 相机
+    private(set) var cameraMode: CameraMode = .seat
+    var orbitYaw: Float = 0.5
+    var orbitPitch: Float = 0.75
+    var orbitDistance: Float = 1.4
+
+    // MARK: - 搭建
+
+    func setup(content: inout RealityViewCameraContent) {
+        content.camera = .virtual
+        root.addChild(tilesRoot)
+        camera.camera.fieldOfViewInDegrees = 48
+        camera.camera.near = 0.02
+        camera.camera.far = 30
+        root.addChild(camera)
+        content.add(root)
+        content.renderingEffects.antialiasing = .multisample4X
+
+        subscription = content.subscribe(to: SceneEvents.Update.self) { [weak self] event in
+            MainActor.assumeIsolated {
+                self?.animator.update(event.deltaTime)
+                self?.countFrame(event.deltaTime)
+            }
+        }
+        applyCamera(.seat, animated: false)
+    }
+
+    // 调试：每 10 秒打印帧率、最慢一帧、人物计算耗时
+    var logFrames = false
+    private var frames = 0, frameTime = 0.0, worst = 0.0, bodyCost = 0.0, slow = 0
+    private func countFrame(_ dt: TimeInterval) {
+        guard logFrames else { return }
+        frames += 1; frameTime += dt; worst = max(worst, dt)
+        if dt > 1.0 / 45 { slow += 1 }
+        if frameTime >= 10 {
+            let heat = ["正常", "温热", "偏热", "过热"][min(3, ProcessInfo.processInfo.thermalState.rawValue)]
+            print(String(format: "MJ fps %.1f worst %.0fms slow %d people %.2fms heat %@", Double(frames) / frameTime, worst * 1000, slow, bodyCost / Double(frames) * 1000, heat))
+            frames = 0; frameTime = 0; worst = 0; bodyCost = 0; slow = 0
+        }
+    }
+
+    /// 搭房间：贴图在后台画，实体在主线程建。
+    func buildRoom() async {
+        guard room == nil else { return }
+        let handles = await RoomBuilder.build()
+        room = handles
+        if let env = handles.environment {
+            iblSource.components.set(ImageBasedLightComponent(source: .single(env), intensityExponent: Self.iblExponent))
+            root.addChild(iblSource)
+        }
+        root.addChild(handles.root)
+        for _ in 0..<2 {
+            let d = factory.makeDie()
+            handles.diceAnchor.addChild(d)
+            dice.append(d)
+        }
+        dice[0].position = [-0.014, 0.008, 0.004]
+        dice[1].position = [0.014, 0.008, -0.004]
+
+        // 四位牌友入座
+        // 四个人同时加载
+        let res = Self.characterResources
+        async let r0 = RealCharacter.load(seat: 0, resource: res[0], parent: root)
+        async let r1 = RealCharacter.load(seat: 1, resource: res[1], parent: root)
+        async let r2 = RealCharacter.load(seat: 2, resource: res[2], parent: root)
+        async let r3 = RealCharacter.load(seat: 3, resource: res[3], parent: root)
+        let loaded = await [r0, r1, r2, r3]
+        for s in 0..<4 {
+            let fp = s == humanSeat && cameraMode.isFirstPerson
+            if let real = loaded[s] {
+                real.setFirstPerson(fp)
+                characters.append(real)
+            } else {
+                characters.append(Character(seat: s, look: Character.looks[s], firstPerson: fp, parent: root))
+            }
+        }
+        receiveLight(handles.root)
+        for c in characters { receiveLight(c.body) }
+        var last = animator.time
+        animator.every { [weak self] now in
+            guard let self else { return false }
+            let dt = Float(max(0.0, min(0.1, now - last)))
+            last = now
+            let t0 = self.logFrames ? CFAbsoluteTimeGetCurrent() : 0
+            for c in self.characters { c.update(dt: dt) }
+            if self.logFrames { self.bodyCost += CFAbsoluteTimeGetCurrent() - t0 }
+            self.refreshFaces()
+            self.fidget(now)
+            return true
+        }
+    }
+
+    // MARK: - 主页展示
+
+    /// 主页：桌上砌好牌墙，四个人手里有牌，镜头绕桌慢慢转，牌友偶尔理牌、端茶。
+    func startShowcase() {
+        showcaseOn = true
+        for c in characters { c.setFirstPerson(false) }
+        cameraMode = .free
+        orbitPitch = 0.36
+        orbitDistance = 2.0
+        orbitYaw = 0.6
+        camera.transform = cameraTransform(.free)
+        Task {
+            let r = MahjongCore.RuleSet.sichuan
+            var all = r.tileSet.makeTiles()
+            await prepareTiles(all)
+            all.shuffle()
+            setWinds(dealer: 0)
+            buildWall(tiles: Array(all), dealer: 0, dice: [3, 4])
+            for t in all { if let e = entities[t.id], let tr = wallTransforms[t.id] { e.transform = tr } }
+            for s in 0..<4 {
+                let hand = Array(all[(s * 13)..<(s * 13 + 13)])
+                seats[s].hand = hand.sortedForHand()
+                seats[s].revealed = false
+            }
+            for s in 0..<4 { for (id, tr) in targets(for: s) { entities[id]?.transform = tr } }
+        }
+        animator.every { [weak self] _ in
+            guard let self, self.showcaseOn else { return false }
+            #if targetEnvironment(simulator)
+            // 调试：MJ_CAM="眼x,眼y,眼z,看x,看y,看z,视角" 固定镜头
+            if let v = ProcessInfo.processInfo.environment["MJ_CAM"]?.split(separator: ",").compactMap({ Float($0) }), v.count == 7 {
+                self.camera.transform = Self.look(from: [v[0], v[1], v[2]], at: [v[3], v[4], v[5]])
+                self.camera.camera.fieldOfViewInDegrees = v[6]
+                return true
+            }
+            #endif
+            self.orbitYaw += 0.0018
+            self.camera.transform = self.cameraTransform(.free)
+            return true
+        }
+    }
+
+    func stopShowcase() { showcaseOn = false }
+
+    /// 为一套牌建实体（每种玩法的牌数不同）。
+    func prepareTiles(_ allTiles: [Tile]) async {
+        await factory.prepareFaces(kinds: Array(Set(allTiles.map(\.kind))))
+        for e in entities.values { e.removeFromParent() }
+        entities = [:]
+        tiles = [:]
+        shownFaces = []
+        facesDirty = true
+        for t in allTiles {
+            let e = factory.makeTile(t)
+            e.position = [0, Dim.tableY - 0.2, 0]
+            receiveLight(e)
+            tilesRoot.addChild(e)
+            entities[t.id] = e
+            tiles[t.id] = t
+        }
+    }
+
+    // MARK: - 谁能看见哪张牌
+
+    /// 只有公开的牌和本家手牌才有牌面；别家暗牌、牌墙、暗杠都是空白的，换任何视角也看不到。
+    private func refreshFaces() {
+        guard facesDirty else { return }
+        facesDirty = false
+        var show = Set(horses.map(\.id))
+        for (s, m) in seats.enumerated() {
+            let open = m.discards + m.flowers + m.winTiles + m.melds.filter { !$0.isConcealed || s == humanSeat }.flatMap(\.tiles)
+                + (m.revealed || s == humanSeat ? m.hand + (m.drawn.map { [$0] } ?? []) : [])
+            show.formUnion(open.map(\.id))
+            if m.revealed { show.formUnion(m.melds.flatMap { $0.tiles.map(\.id) }) }
+        }
+        for id in show.symmetricDifference(shownFaces) {
+            if let e = entities[id] { factory.setFace(e, show.contains(id) ? tiles[id]?.kind : nil) }
+        }
+        shownFaces = show
+    }
+
+    // MARK: - 坐标换算
+
+    static func seatRotation(_ seat: Int) -> simd_quatf {
+        simd_quatf(angle: Float(seat) * .pi / 2, axis: [0, 1, 0])
+    }
+
+    /// 座位局部坐标（座位在 +z，面向桌心 -z；y 从台呢表面算起）→ 世界变换。
+    func world(_ seat: Int, _ local: SIMD3<Float>, _ rot: simd_quatf) -> Transform {
+        let q = Self.seatRotation(seat)
+        var t = Transform()
+        t.translation = q.act(local) + [0, Dim.tableY, 0]
+        t.rotation = q * rot
+        return t
+    }
+
+    static let faceUp = simd_quatf(angle: -.pi / 2, axis: [1, 0, 0])
+    static let faceDown = simd_quatf(angle: .pi / 2, axis: [1, 0, 0])
+    static let upright = simd_quatf(angle: 0, axis: [1, 0, 0])
+    static let humanLean = simd_quatf(angle: -0.30, axis: [1, 0, 0])
+
+    /// 每张牌固定的一点点随机歪斜，让桌面不像电脑排版那么整齐。
+    func jitter(_ id: Int) -> (dx: Float, dz: Float, yaw: Float) {
+        var h = UInt32(truncatingIfNeeded: id &* 2654435761)
+        h ^= h >> 15
+        let a = Float(h & 0xFF) / 255 - 0.5
+        let b = Float((h >> 8) & 0xFF) / 255 - 0.5
+        let c = Float((h >> 16) & 0xFF) / 255 - 0.5
+        return (a * 0.0016, b * 0.0016, c * 0.05)
+    }
+
+    // MARK: - 牌墙
+
+    /// 按骰子点数开门：从庄家起逆时针数到第 n 家，从他牌墙右端数 n 墩处开始摸。
+    func buildWall(tiles wallTiles: [Tile], dealer: Int, dice: [Int]) {
+        let S = (wallTiles.count + 1) / 2
+        let sideOrder = [0, 3, 2, 1]   // 摸牌方向（顺时针）经过的座位顺序
+        var counts = [Int](repeating: S / 4, count: 4)
+        for i in 0..<(S % 4) { counts[i] += 1 }
+        var sideStart = [Int](repeating: 0, count: 4)
+        var acc = 0
+        for (i, side) in sideOrder.enumerated() {
+            sideStart[side] = acc
+            acc += counts[i]
+        }
+        let n = dice.reduce(0, +)
+        let owner = (dealer + n - 1) % 4
+        let breakSlot = sideStart[owner] + n
+
+        wallTransforms = [:]
+        for (i, t) in wallTiles.enumerated() {
+            let stack = i / 2
+            let level = i % 2   // 0 = 上层
+            let slot = (breakSlot + stack) % S
+            var side = 0, j = 0
+            for (k, s) in sideOrder.enumerated() where slot >= sideStart[s] && slot < sideStart[s] + counts[k] {
+                side = s; j = slot - sideStart[s]
+            }
+            let len = Float(counts[sideOrder.firstIndex(of: side)!]) * Dim.tileW
+            let x = len / 2 - (Float(j) + 0.5) * Dim.tileW - 0.012
+            let y = level == 0 ? Dim.tileD * 1.5 : Dim.tileD * 0.5
+            wallTransforms[t.id] = world(side, [x, y + 0.0003, 0.300], Self.faceDown)
+        }
+    }
+
+    // MARK: - 布局
+
+    /// 计算某座位所有牌应在的位置。
+    func targets(for seat: Int) -> [Int: Transform] {
+        var out: [Int: Transform] = [:]
+        let m = seats[seat]
+        let W = Dim.tileW, H = Dim.tileH, D = Dim.tileD
+        let isHuman = seat == humanSeat
+
+        // 副露：从右往左（本家往里收一点，免得出画面）
+        var cursor: Float = isHuman ? 0.365 : 0.415
+        let meldZ: Float = isHuman ? 0.372 : 0.388
+        for meld in m.melds {
+            let ts = meld.tiles
+            let isKong = meld.kind.isKong
+            let row = isKong ? Array(ts.prefix(3)) : ts
+            let width = Float(row.count) * W
+            for (k, t) in row.enumerated() {
+                let x = cursor - width + (Float(k) + 0.5) * W
+                let rot = meld.isConcealed ? Self.faceDown : Self.faceUp
+                out[t.id] = world(seat, [x, D / 2 + 0.0003, meldZ], rot)
+            }
+            if isKong, ts.count == 4 {
+                let x = cursor - width / 2
+                let rot = meld.isConcealed && !isHuman ? Self.faceDown : Self.faceUp
+                out[ts[3].id] = world(seat, [x, D * 1.5 + 0.0006, meldZ], rot)
+            }
+            cursor -= width + 0.008
+        }
+
+        // 手牌
+        let handZ: Float = isHuman ? 0.405 : 0.392
+        let rot: simd_quatf = m.revealed ? Self.faceUp : (isHuman ? Self.humanLean : Self.upright)
+        let y: Float = m.revealed ? D / 2 + 0.0003 : H / 2 + 0.0004
+        var x: Float = -0.31 + W / 2
+        for t in m.hand {
+            var yy = y
+            var zz = handZ
+            if isHuman && !m.revealed && (t.id == selected || raised.contains(t.id)) {
+                yy += 0.014
+                zz -= 0.004
+            }
+            out[t.id] = world(seat, [x, yy, m.revealed ? 0.39 : zz], rot)
+            x += W
+        }
+        if let d = m.drawn {
+            x += W * 0.45
+            var yy = y
+            var zz = handZ
+            if isHuman && !m.revealed && (d.id == selected || raised.contains(d.id)) { yy += 0.014; zz -= 0.004 }
+            out[d.id] = world(seat, [x, yy, m.revealed ? 0.39 : zz], rot)
+            x += W
+        }
+        // 胡的牌（血战到底：横放在手牌右边）
+        if !m.winTiles.isEmpty {
+            x += W * 0.5
+            for t in m.winTiles {
+                out[t.id] = world(seat, [x, D / 2 + 0.0003, 0.39], Self.faceUp * simd_quatf(angle: .pi / 2, axis: [0, 0, 1]))
+                x += H
+            }
+        }
+
+        // 河牌：落下时定好的位置（见 placeDiscard）
+        for (k, t) in m.discards.enumerated() {
+            if let p = discardPlacement[t.id] {
+                out[t.id] = p
+            } else {
+                let row = min(k / 6, 3)
+                let col = k - row * 6
+                out[t.id] = world(seat, [-2.5 * W + Float(col) * W, D / 2 + 0.0003, 0.112 + Float(row) * H], Self.faceUp)
+            }
+        }
+
+        // 花牌：左手边
+        for (k, t) in m.flowers.enumerated() {
+            let px = -0.392 + Float(k % 4) * W * 0.98
+            let py = D / 2 + Float(k / 4) * D + 0.0003
+            out[t.id] = world(seat, [px, py, 0.345], Self.faceUp)
+        }
+        return out
+    }
+
+    /// 把某个座位的牌移动到应在的位置。
+    func layout(_ seat: Int, duration: TimeInterval = 0.22, arc: Float = 0, skip: Set<Int> = []) {
+        for (id, tr) in targets(for: seat) where !skip.contains(id) && !fiddled[seat].contains(id) {
+            guard let e = entities[id] else { continue }
+            if distance(e.transform, tr) > 0.0002 {
+                animator.launch(e, to: tr, duration: duration, arc: arc, ease: .easeInOut)
+            }
+        }
+    }
+
+    func distance(_ a: Transform, _ b: Transform) -> Float {
+        simd_length(a.translation - b.translation) + abs(1 - abs(simd_dot(a.rotation.vector, b.rotation.vector)))
+    }
+
+    func layoutAll(duration: TimeInterval = 0.25) {
+        for s in 0..<4 { layout(s, duration: duration) }
+    }
+
+    // MARK: - 开局动画
+
+    /// 收牌入机 → 洗牌 → 从桌面升起四道牌墙。
+    func playShuffleAndBuild(wallTiles: [Tile], dealer: Int, dice values: [Int]) async {
+        let onTable = entities.values.filter { $0.position.y > Dim.tableY - 0.05 }
+        if !onTable.isEmpty {
+            SoundEngine.shared.play(.pushTiles)
+            for e in onTable {
+                var t = e.transform
+                t.translation = [t.translation.x * 0.25, Dim.tableY - 0.06, t.translation.z * 0.25]
+                animator.launch(e, to: t, duration: 0.55, ease: .easeInOut)
+            }
+            await animator.wait(0.6)
+        }
+        for s in 0..<4 { settle(s) }
+        seats = Array(repeating: SeatModel(), count: 4)
+        discardPlacement = [:]
+        horses = []
+        horseHits = []
+        selected = nil
+        raised = []
+        buildWall(tiles: wallTiles, dealer: dealer, dice: values)
+        SoundEngine.shared.play(.machine)
+        // 先藏在台面下
+        for t in wallTiles {
+            guard let e = entities[t.id], var tr = wallTransforms[t.id] else { continue }
+            tr.translation.y -= 0.06
+            e.transform = tr
+        }
+        await animator.wait(1.0)
+        // 四道墙依次升起
+        for (i, t) in wallTiles.enumerated() {
+            guard let e = entities[t.id], let tr = wallTransforms[t.id] else { continue }
+            let delay = Double(i / 2 % 18) * 0.012 + Double(i % 2) * 0.05
+            animator.launch(e, to: tr, duration: 0.7, ease: .easeOut, delay: delay)
+        }
+        await animator.wait(1.05)
+    }
+
+    func setWinds(dealer: Int) {
+        guard let room else { return }
+        let names = ["东", "南", "西", "北"]
+        for s in 0..<4 {
+            let w = (s - dealer + 4) % 4
+            let img = ProceduralTextures.label(names[w], size: CGSize(width: 96, height: 96), fontSize: 70,
+                                                 color: w == 0 ? UIColor(red: 1, green: 0.35, blue: 0.25, alpha: 1) : UIColor(white: 0.9, alpha: 1),
+                                                 background: UIColor(white: 0.06, alpha: 1))
+            if let tex = ProceduralTextures.texture(img) {
+                var m = UnlitMaterial()
+                m.color = .init(tint: .white, texture: .init(tex))
+                room.windLabels[s].model?.materials = [m]
+            }
+        }
+    }
+
+    func setTurn(_ seat: Int?) {
+        turnNow = seat
+        guard let room else { return }
+        for (s, l) in room.turnLights.enumerated() {
+            let on = s == seat
+            var m = UnlitMaterial(color: on ? UIColor(red: 1.0, green: 0.62, blue: 0.15, alpha: 1)
+                                             : UIColor(red: 0.22, green: 0.10, blue: 0.03, alpha: 1))
+            m.blending = .opaque
+            l.model?.materials = [m]
+        }
+    }
+
+    /// 掷骰：镜头推近骰仓，庄家伸手按骰子键，骰子在罩子里翻滚停下，镜头再收回。
+    func rollDice(_ values: [Int], dealer: Int = 0) async {
+        let saved = cameraMode
+        let top = Dim.tableY
+        animator.launch(camera, to: Self.look(from: [0.05, top + 0.16, 0.24], at: [0, top + 0.01, -0.01]),
+                        duration: 0.9, ease: .easeInOut)
+        if characters.count == 4 {
+            let c = characters[dealer]
+            settle(dealer)
+            let button = c.world([0.0, top + 0.022, 0.07])
+            c.lookTarget = button
+            await animator.move(c.effectors[1], to: Transform(translation: button + [0, 0.02, 0]), duration: 0.55, arc: 0.04, ease: .reach)
+            await animator.move(c.effectors[1], to: Transform(translation: button), duration: 0.12, ease: .easeOut)
+            SoundEngine.shared.play(.button, seat: dealer)
+            animator.launch(c.effectors[1], to: Transform(translation: c.restPoint(1)), duration: 0.6, delay: 0.1)
+            c.lookTarget = [0, top, 0]
+        } else {
+            await animator.wait(0.6)
+        }
+        SoundEngine.shared.play(.dice)
+        let start = animator.time
+        let duration: TimeInterval = 1.6
+        let spins: [SIMD3<Float>] = [simd_normalize([0.7, 1, 0.3]), simd_normalize([-0.4, 0.8, 0.9])]
+        let finals = values.enumerated().map { i, v in TileFactory.dieRotation(showing: v, yaw: Float.random(in: 0...6.28)) }
+        let restPos: [SIMD3<Float>] = [[Float.random(in: -0.02 ... -0.008), 0.008, Float.random(in: -0.01...0.012)],
+                                       [Float.random(in: 0.008...0.02), 0.008, Float.random(in: -0.012...0.01)]]
+        var done = false
+        await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+            animator.every { [weak self] now in
+                guard let self, !done else { return false }
+                let t = Float((now - start) / duration)
+                for (i, d) in self.dice.enumerated() {
+                    if t >= 1 {
+                        d.position = restPos[i]
+                        d.orientation = finals[i]
+                        continue
+                    }
+                    let decay = (1 - t) * (1 - t)
+                    let hop = abs(sin(t * 22 + Float(i))) * 0.018 * decay
+                    let ang = t * 9 + Float(i) * 2
+                    let r: Float = 0.016 * decay + 0.002
+                    d.position = restPos[i] + [cos(ang) * r, hop, sin(ang) * r]
+                    let spin = simd_quatf(angle: (1 - decay) * 40 + Float(i), axis: spins[i])
+                    let blend = max(0, (t - 0.75) / 0.25)
+                    d.orientation = simd_slerp(spin, finals[i], blend)
+                }
+                if t >= 1 {
+                    done = true
+                    cont.resume()
+                    return false
+                }
+                return true
+            }
+        }
+        await animator.wait(0.9)       // 让人看清点数
+        for c in characters { c.lookTarget = nil }
+        await animator.move(camera, to: cameraTransform(saved), duration: 0.9, ease: .easeInOut)
+    }
+
+    // MARK: - 出牌落点（动作在 Choreography.swift）
+
+    /// 真人出牌：在河里大致的位置随手一丢，会歪、会偏、偶尔斜得厉害，但不会压在别的牌上。
+    func placeDiscard(seat: Int, index k: Int) -> Transform {
+        let W = Dim.tileW, H = Dim.tileH, D = Dim.tileD
+        let row = min(k / 6, 3)
+        let col = k - row * 6
+        var x = -2.6 * W + Float(col) * W * 1.14 + Float.random(in: -0.006...0.006)
+        var z = 0.142 + Float(row) * H * 1.12 + Float.random(in: -0.007...0.009)
+        var yaw = Float.random(in: -0.16...0.16)
+        if Int.random(in: 0..<10) == 0 { yaw += Float.random(in: 0.15...0.35) * (Bool.random() ? 1 : -1) }
+        // 推开重叠：和桌上已有的河牌保持距离
+        let q = Self.seatRotation(seat)
+        // 对方的牌相对我是横着还是竖着，决定两张牌各方向至少要隔多远
+        let others = discardPlacement.values.map { t -> (p: SIMD3<Float>, gap: SIMD2<Float>) in
+            let side = (q.inverse * t.rotation).act([1, 0, 0])
+            let crossed = abs(side.x) < 0.7
+            return (q.inverse.act(t.translation - [0, Dim.tableY, 0]),
+                    crossed ? SIMD2((W + H) / 2 + 0.003, (W + H) / 2 + 0.003) : SIMD2(W + 0.003, H + 0.003))
+        }
+        for _ in 0..<30 {
+            var moved = false
+            for o in others {
+                let dx = x - o.p.x, dz = z - o.p.z
+                let px = o.gap.x - abs(dx), pz = o.gap.y - abs(dz)
+                if px > 0.0005 && pz > 0.0005 {
+                    if px < pz { x += (dx >= 0 ? 1 : -1) * px } else { z += (dz >= 0 ? 1 : -1) * pz }
+                    moved = true
+                }
+            }
+            // 别撞到中控台
+            let r = sqrt(x * x + z * z)
+            if r < 0.118 { x *= 0.118 / r; z *= 0.118 / r; moved = true }
+            if !moved { break }
+        }
+        return world(seat, [x, D / 2 + 0.0003, z], simd_quatf(angle: yaw, axis: [0, 1, 0]) * Self.faceUp)
+    }
+
+    /// 流局/结束时所有人摊牌。
+    func revealAll(hands: [[Tile]]) {
+        for s in 0..<4 where !seats[s].revealed {
+            settle(s)
+            seats[s].hand = hands[s].sortedForHand(wildcard: wildKind)
+            seats[s].drawn = nil
+            seats[s].revealed = true
+            layout(s, duration: 0.4)
+        }
+    }
+
+    // MARK: - 选牌
+
+    func select(_ id: Int?) {
+        selected = id
+        layout(humanSeat, duration: 0.12)
+    }
+
+    func setRaised(_ ids: Set<Int>) {
+        raised = ids
+        layout(humanSeat, duration: 0.12)
+    }
+
+    func tileID(from entity: Entity) -> Int? {
+        var e: Entity? = entity
+        while let cur = e {
+            if cur.name.hasPrefix("tile-"), let id = Int(cur.name.dropFirst(5)) { return id }
+            e = cur.parent
+        }
+        return nil
+    }
+
+    func isInHumanHand(_ id: Int) -> Bool {
+        let m = seats[humanSeat]
+        return !m.revealed && (m.hand.contains { $0.id == id } || m.drawn?.id == id)
+    }
+
+    // MARK: - 相机
+
+    func cameraTransform(_ mode: CameraMode) -> Transform {
+        if let d = Self.debugCamera { camera.camera.fieldOfViewInDegrees = d.1; return d.0 }
+        let top = Dim.tableY
+        switch mode {
+        case .seat:
+            return Self.look(from: [0, top + 0.37, 0.67], at: [0, top - 0.01, 0.10])
+        case .lookUp:
+            return Self.look(from: [0, top + 0.54, 0.72], at: [0, top + 0.02, -0.20])
+        case .overhead:
+            return Self.look(from: [0, top + 1.16, 0.30], at: [0, top, 0.02])
+        case .cinematic:
+            return Self.look(from: [0.95, top + 0.62, 1.05], at: [0, top, 0.02])
+        case .free:
+            let p = SIMD3<Float>(sin(orbitYaw) * cos(orbitPitch), sin(orbitPitch), cos(orbitYaw) * cos(orbitPitch)) * orbitDistance
+            // 镜头别穿墙、别钻进吊顶
+            let eye = simd_clamp(p + [0, top, 0], [-2.35, 0.25, -2.0], [4.6, 2.6, 2.15])
+            return Self.look(from: eye, at: [0, top, 0])
+        }
+    }
+
+    /// 牌友胸前在屏幕上的位置（0...1），名牌贴在那里，不挡脸。第一人称时返回 nil。
+    func badgeAnchor(_ seat: Int, aspect: Float) -> SIMD2<Float>? {
+        guard !cameraMode.isFirstPerson || Self.debugCamera != nil else { return nil }
+        let p = Self.seatRotation(seat).act([0, 0.90, 0.70])
+        let v = camera.transform.matrix.inverse * SIMD4(p, 1)
+        guard v.z < -0.05 else { return nil }
+        let f = 1 / tan(camera.camera.fieldOfViewInDegrees * .pi / 360)
+        return SIMD2(0.5 + 0.5 * f * v.x / -v.z / aspect, 0.5 - 0.5 * f * v.y / -v.z)
+    }
+
+    /// 调试：MJ_CAM 固定镜头（只在模拟器里有效）。
+    static var debugCamera: (Transform, Float)? {
+        #if targetEnvironment(simulator)
+        if let v = ProcessInfo.processInfo.environment["MJ_CAM"]?.split(separator: ",").compactMap({ Float($0) }), v.count == 7 {
+            return (look(from: [v[0], v[1], v[2]], at: [v[3], v[4], v[5]]), v[6])
+        }
+        #endif
+        return nil
+    }
+
+    static func look(from eye: SIMD3<Float>, at target: SIMD3<Float>) -> Transform {
+        let f = simd_normalize(target - eye)
+        let z = -f
+        let x = simd_normalize(simd_cross([0, 1, 0], z))
+        let y = simd_cross(z, x)
+        var t = Transform()
+        t.translation = eye
+        t.rotation = simd_quatf(simd_float3x3(x, y, z))
+        return t
+    }
+
+    func applyCamera(_ mode: CameraMode, animated: Bool = true) {
+        if mode == .free && cameraMode != .free {
+            // 从当前位置平滑切到自由视角
+            let p = camera.position - [0, Dim.tableY, 0]
+            orbitDistance = max(0.6, min(3.0, simd_length(p)))
+            orbitPitch = asin(max(-1, min(1, p.y / orbitDistance)))
+            orbitYaw = atan2(p.x, p.z)
+        }
+        cameraMode = mode
+        if humanSeat < characters.count { characters[humanSeat].setFirstPerson(mode.isFirstPerson) }
+        camera.camera.fieldOfViewInDegrees = mode == .overhead ? 50 : mode == .lookUp ? 64 : 48
+        let tr = cameraTransform(mode)
+        if animated {
+            animator.launch(camera, to: tr, duration: 0.9, ease: .easeInOut)
+        } else {
+            camera.transform = tr
+        }
+    }
+
+    func orbit(dx: Float, dy: Float) {
+        guard cameraMode == .free else { return }
+        orbitYaw -= dx * 0.006
+        orbitPitch = max(0.15, min(1.45, orbitPitch + dy * 0.005))
+        camera.transform = cameraTransform(.free)
+    }
+
+    func zoom(_ factor: Float) {
+        guard cameraMode == .free else { return }
+        orbitDistance = max(0.55, min(2.7, orbitDistance / factor))
+        camera.transform = cameraTransform(.free)
+    }
+}

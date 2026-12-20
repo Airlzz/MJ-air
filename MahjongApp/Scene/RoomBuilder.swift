@@ -1,0 +1,227 @@
+import RealityKit
+import UIKit
+import ImageIO
+
+/// 棋牌室。房间本体由 Blender 建模并用光线追踪把光影烘焙进贴图（见 Tools/room），这里只负责加载；
+/// 牌桌、杯子和中控台实时打光，因为牌和手会在上面投影。
+@MainActor
+enum RoomBuilder {
+
+    struct Handles {
+        let root: Entity
+        let turnLights: [ModelEntity]      // 中控台上四个方向的指示灯
+        let windLabels: [ModelEntity]      // 中控台上的 东南西北
+        let diceAnchor: Entity             // 骰子仓中心
+        let environment: EnvironmentResource?
+    }
+
+    // MARK: 资源
+
+    private static func url(_ name: String, _ ext: String) -> URL? {
+        Bundle.main.url(forResource: name, withExtension: ext) ?? Bundle.main.url(forResource: name, withExtension: ext, subdirectory: "Room")
+    }
+
+    private static func texture(_ name: String, _ ext: String = "jpg", _ semantic: TextureResource.Semantic = .color) async -> TextureResource? {
+        guard let u = url(name, ext) else { return nil }
+        return try? await TextureResource(contentsOf: u, options: .init(semantic: semantic))
+    }
+
+    /// 房间的环境光（从牌桌上方渲染的一圈 HDR）：牌面、漆面和皮肤的反光都来自它。
+    private static func loadEnvironment() async -> EnvironmentResource? {
+        guard let u = url("room_env", "hdr"),
+              let src = CGImageSourceCreateWithURL(u as CFURL, nil),
+              let img = CGImageSourceCreateImageAtIndex(src, 0, [kCGImageSourceShouldAllowFloat: true] as CFDictionary) else { return nil }
+        return try? await EnvironmentResource(equirectangular: img)
+    }
+
+    // MARK: 材质
+
+    static func pbr(_ color: UIColor, roughness: Float, metallic: Float = 0, clearcoat: Float = 0) -> PhysicallyBasedMaterial {
+        var m = PhysicallyBasedMaterial()
+        m.baseColor = .init(tint: color)
+        m.roughness = .init(floatLiteral: roughness)
+        m.metallic = .init(floatLiteral: metallic)
+        if clearcoat > 0 {
+            m.clearcoat = .init(floatLiteral: clearcoat)
+            m.clearcoatRoughness = .init(floatLiteral: 0.1)
+        }
+        return m
+    }
+
+    /// 烘焙好的表面：颜色和光影都在自发光贴图里，只额外叠一层镜面反光。
+    private static func baked(_ tex: TextureResource, roughness: Float) -> PhysicallyBasedMaterial {
+        var m = PhysicallyBasedMaterial()
+        m.baseColor = .init(tint: .black)
+        m.emissiveColor = .init(color: .black, texture: .init(tex))
+        m.emissiveIntensity = bakedIntensity
+        m.roughness = .init(floatLiteral: roughness)
+        m.specular = .init(floatLiteral: roughness > 0.8 ? 0.05 : 0.35)
+        m.metallic = .init(floatLiteral: 0)
+        m.faceCulling = .none              // 叶子、窗帘是单层面片
+        return m
+    }
+    static let bakedIntensity: Float = 2.35
+
+    private static func live(_ kind: String) -> PhysicallyBasedMaterial {
+        switch kind {
+        case "rim":
+            return pbr(UIColor(red: 0.60, green: 0.565, blue: 0.54, alpha: 1), roughness: 0.36, metallic: 0.35, clearcoat: 0.25)   // 香槟灰包边
+        case "shell": return pbr(UIColor(red: 0.055, green: 0.05, blue: 0.052, alpha: 1), roughness: 0.34, clearcoat: 0.4)
+        case "gold": return pbr(UIColor(red: 0.83, green: 0.64, blue: 0.33, alpha: 1), roughness: 0.28, metallic: 1)
+        case "bronze": return pbr(UIColor(red: 0.50, green: 0.36, blue: 0.27, alpha: 1), roughness: 0.3, metallic: 1)
+        case "steel": return pbr(UIColor(white: 0.78, alpha: 1), roughness: 0.24, metallic: 1)
+        case "black": return pbr(UIColor(white: 0.035, alpha: 1), roughness: 0.32, clearcoat: 0.5)
+        case "porc": return pbr(UIColor(red: 0.93, green: 0.93, blue: 0.91, alpha: 1), roughness: 0.18, clearcoat: 1)
+        case "blue": return pbr(UIColor(red: 0.12, green: 0.22, blue: 0.50, alpha: 1), roughness: 0.2, clearcoat: 1)
+        case "leaf":
+            var m = pbr(UIColor(red: 0.20, green: 0.29, blue: 0.08, alpha: 1), roughness: 0.6)
+            m.faceCulling = .none
+            return m
+        case "tea":
+            var m = pbr(UIColor(red: 0.60, green: 0.52, blue: 0.12, alpha: 1), roughness: 0.05)
+            m.blending = .transparent(opacity: .init(floatLiteral: 0.62))
+            return m
+        case "glass":
+            var m = pbr(UIColor(red: 0.93, green: 0.98, blue: 0.97, alpha: 1), roughness: 0.03)
+            m.blending = .transparent(opacity: .init(floatLiteral: 0.16))
+            return m
+        default: return pbr(.gray, roughness: 0.5)
+        }
+    }
+
+    // MARK: 搭建
+
+    static func build() async -> Handles {
+        let root = Entity()
+        root.name = "room"
+
+        let groups = ["floor", "shell", "furn", "chairs", "props"]
+        async let envTask = loadEnvironment()
+        async let feltTask = texture("felt")
+        async let feltNormalTask = texture("felt_n", "png", .normal)
+        var textures: [String: TextureResource] = [:]
+        for g in groups { textures[g] = await texture("room_\(g)") }
+
+        /// 网格按名字“组__类别”配材质。
+        func assign(_ e: Entity, _ inherited: String) {
+            let name = e.name.contains("__") ? e.name : inherited
+            if var mc = e.components[ModelComponent.self] {
+                let parts = name.components(separatedBy: "__")
+                let group = parts.first ?? "", cls = parts.count > 1 ? parts[1] : ""
+                var m: PhysicallyBasedMaterial
+                if group == "rt" {
+                    m = live(cls)
+                    e.components.set(GroundingShadowComponent(castsShadow: true))
+                } else if cls == "brass" {
+                    m = live("gold")
+                } else if cls == "steel" || cls == "bronze" {
+                    m = live(cls)
+                } else if let t = textures[group] {
+                    m = baked(t, roughness: (Float(cls.dropFirst()) ?? 60) / 100)
+                    if group == "floor" {
+                        m.roughness = .init(floatLiteral: 0.10)
+                        m.blending = .transparent(opacity: .init(floatLiteral: 0.80))
+                    }
+                } else {
+                    m = pbr(.darkGray, roughness: 0.8)
+                }
+                mc.materials = mc.materials.map { _ in m }
+                e.components.set(mc)
+            }
+            for c in e.children { assign(c, name) }
+        }
+        for file in ["room", "table"] {
+            guard let u = url(file, "usdc"), let e = try? await Entity(contentsOf: u) else {
+                print("缺少房间模型 \(file).usdc")
+                continue
+            }
+            assign(e, "")
+            root.addChild(e)
+            addReflection(of: e, to: root)
+        }
+
+        // 台呢
+        let top = Dim.tableY
+        var felt = pbr(.white, roughness: 0.97)
+        if let t = await feltTask { felt.baseColor = .init(tint: UIColor(white: 0.88, alpha: 1), texture: .init(t)) }
+        if let n = await feltNormalTask { felt.normal = .init(texture: .init(n)) }
+        felt.specular = .init(floatLiteral: 0.15)
+        felt.textureCoordinateTransform = .init(scale: [3, 3])
+        let cloth = ModelEntity(mesh: .generatePlane(width: Dim.feltHalf * 2, depth: Dim.feltHalf * 2), materials: [felt])
+        cloth.position = [0, top, 0]
+        root.addChild(cloth)
+
+        let console = buildConsole(top: top, parent: root)
+
+        // 大圆灯的直射光（投出牌和手的影子）；其余光照都来自环境图
+        let spot = Entity()
+        spot.components.set(SpotLightComponent(color: UIColor(red: 1, green: 0.97, blue: 0.93, alpha: 1),
+                                               intensity: 9000, innerAngleInDegrees: 40,
+                                               outerAngleInDegrees: 70, attenuationRadius: 9))
+        spot.components.set(SpotLightComponent.Shadow())
+        spot.look(at: [0, top, 0], from: [0.05, 2.80, 0.08], relativeTo: nil)
+        root.addChild(spot)
+
+        return Handles(root: root, turnLights: console.lights, windLabels: console.labels, diceAnchor: console.dice,
+                       environment: await envTask)
+    }
+
+    /// 抛光地砖的倒影：把房间上下翻转一份放到地面以下，地砖做成略微透光，就能看见清晰的倒影。
+    private static func addReflection(of e: Entity, to root: Entity) {
+        let mirror = e.clone(recursive: true)
+        func strip(_ x: Entity) {
+            for c in Array(x.children) {
+                if c.name.hasPrefix("floor") { c.removeFromParent(); continue }
+                c.components.remove(GroundingShadowComponent.self)
+                strip(c)
+            }
+        }
+        strip(mirror)
+        let holder = Entity()
+        holder.name = "mirror"
+        holder.scale = [1, -1, 1]
+        holder.addChild(mirror)
+        root.addChild(holder)
+    }
+
+    /// 中控台：骰子仓 + 方位字 + 指示灯 + 按键。
+    private static func buildConsole(top: Float, parent: Entity) -> (lights: [ModelEntity], labels: [ModelEntity], dice: Entity) {
+        let r: Float = 0.078
+        func disc(_ h: Float, _ radius: Float, _ m: PhysicallyBasedMaterial, y: Float) {
+            let e = ModelEntity(mesh: .generateCylinder(height: h, radius: radius), materials: [m])
+            e.position = [0, y, 0]
+            parent.addChild(e)
+        }
+        disc(0.010, r, pbr(UIColor(white: 0.045, alpha: 1), roughness: 0.22, clearcoat: 1), y: top + 0.005)
+        disc(0.002, r - 0.004, pbr(UIColor(white: 0.08, alpha: 1), roughness: 0.35), y: top + 0.011)
+        disc(0.0035, 0.056, live("gold"), y: top + 0.0125)
+        disc(0.0040, 0.0535, pbr(UIColor(red: 0.05, green: 0.16, blue: 0.12, alpha: 1), roughness: 0.8), y: top + 0.0126)
+
+        let dice = Entity()
+        dice.position = [0, top + 0.0145, 0]
+        parent.addChild(dice)
+        var glass = pbr(.white, roughness: 0.02)
+        glass.blending = .transparent(opacity: .init(floatLiteral: 0.10))
+        let dome = ModelEntity(mesh: .generateSphere(radius: 0.052), materials: [glass])
+        dome.position = [0, top + 0.014, 0]
+        dome.scale = [1, 0.62, 1]
+        parent.addChild(dome)
+
+        var lights: [ModelEntity] = [], labels: [ModelEntity] = []
+        for s in 0..<4 {
+            let holder = Entity()
+            holder.orientation = simd_quatf(angle: Float(s) * .pi / 2, axis: [0, 1, 0])
+            parent.addChild(holder)
+            let light = ModelEntity(mesh: .generateBox(width: 0.046, height: 0.003, depth: 0.006, cornerRadius: 0.0015),
+                                    materials: [UnlitMaterial(color: UIColor(red: 0.25, green: 0.12, blue: 0.02, alpha: 1))])
+            light.position = [0, top + 0.0125, r - 0.009]
+            holder.addChild(light)
+            lights.append(light)
+            let label = ModelEntity(mesh: .generatePlane(width: 0.024, depth: 0.024, cornerRadius: 0.004), materials: [UnlitMaterial(color: .white)])
+            label.position = [0, top + 0.0012, r + 0.020]
+            holder.addChild(label)
+            labels.append(label)
+        }
+        return (lights, labels, dice)
+    }
+}

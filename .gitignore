@@ -1,0 +1,29 @@
+build/
+*.xcodeproj/xcuserdata/
+*.xcodeproj/project.xcworkspace/xcuserdata/
+MahjongCore/.build/
+.DS_Store
+ThirdParty/Rocketbox/raw/
+ThirdParty/Rocketbox/out/
+ThirdParty/MakeHuman/raw/
+ThirdParty/MakeHuman/out/
+ThirdParty/Sketchfab/
+
+# Xcode / Python / Swift 的个人设置和缓存
+xcuserdata/
+__pycache__/
+*.pyc
+.build/
+DerivedData/
+
+# 密钥、证书、环境变量
+.env
+.env.*
+*.p8
+*.p12
+*.pem
+*.key
+*.mobileprovision
+
+# 授权来源不确定，不公开
+MahjongApp/Characters/seat3_beard*
