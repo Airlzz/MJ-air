@@ -7,21 +7,19 @@ struct SettlementView: View {
     let result: HandResult
     var onExit: () -> Void
 
-    private let gold = Color(red: 0.96, green: 0.78, blue: 0.42)
+    private let gold = Paint.lamp
 
     var body: some View {
         ZStack {
             Color.black.opacity(0.55).ignoresSafeArea()
             VStack(spacing: 12) {
-                Text(result.isExhaustiveDraw ? "流局" : "本局结算")
-                    .font(.system(size: 26, weight: .black, design: .serif))
-                    .foregroundStyle(gold)
+                Word(name: result.isExhaustiveDraw ? "draw" : "settle", height: 36).accessibilityHidden(false).accessibilityLabel(result.isExhaustiveDraw ? "流局" : "本局结算")
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 10) {
                         ForEach(result.wins) { w in winRow(w) }
                         if !result.notes.isEmpty {
                             Text(result.notes.joined(separator: " · "))
-                                .font(.system(size: 13, design: .serif))
+                                .font(.system(size: 13))
                                 .foregroundStyle(.white.opacity(0.75))
                         }
                     }
@@ -30,7 +28,7 @@ struct SettlementView: View {
                 HStack(spacing: 10) {
                     ForEach(0..<4, id: \.self) { s in
                         VStack(spacing: 3) {
-                            Text(controller.names[s]).font(.system(size: 14, weight: .bold, design: .serif))
+                            Text(controller.names[s]).font(.system(size: 14, weight: .bold))
                             let d = result.deltas[s]
                             Text(d > 0 ? "+\(d)" : "\(d)")
                                 .font(.system(size: 20, weight: .heavy, design: .rounded))
@@ -39,27 +37,21 @@ struct SettlementView: View {
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 8)
-                        .background(RoundedRectangle(cornerRadius: 10).fill(.white.opacity(0.06)))
+                        .background(RoundedRectangle(cornerRadius: 10).fill(.black.opacity(0.22)))
                     }
                 }
                 HStack(spacing: 14) {
-                    Button("返回大厅", action: onExit)
-                        .buttonStyle(.bordered)
-                        .tint(.white)
-                    Button("下一局") { controller.nextHand() }
-                        .buttonStyle(.borderedProminent)
-                        .tint(Color(red: 0.75, green: 0.35, blue: 0.1))
+                    Button(action: onExit) { Text("返回大厅").font(.system(size: 16, weight: .bold)).foregroundStyle(Paint.ink).frame(width: 130, height: 42) }.buttonStyle(.tile)
+                    Button { controller.nextHand() } label: { Text("下一局").font(.system(size: 18, weight: .black)).foregroundStyle(.white).frame(width: 150, height: 42) }.buttonStyle(.redTile)
                 }
-                .font(.system(size: 16, weight: .bold, design: .serif))
+                .font(.system(size: 16, weight: .bold))
             }
             .padding(20)
             .frame(width: 640)
-            .background(
-                RoundedRectangle(cornerRadius: 18)
-                    .fill(LinearGradient(colors: [Color(red: 0.12, green: 0.08, blue: 0.05), Color(red: 0.05, green: 0.12, blue: 0.09)],
-                                         startPoint: .top, endPoint: .bottom))
-                    .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(gold.opacity(0.5), lineWidth: 1))
-            )
+            .background(Felt())
+            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .padding(8)
+            .background(RoundedRectangle(cornerRadius: 27, style: .continuous).fill(LinearGradient(colors: [Color(red: 0.90, green: 0.87, blue: 0.83), Paint.rim, Color(red: 0.60, green: 0.56, blue: 0.51)], startPoint: .top, endPoint: .bottom)))
             .foregroundStyle(.white)
         }
     }
@@ -67,11 +59,11 @@ struct SettlementView: View {
     func winRow(_ w: WinRecord) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                Text(controller.names[w.seat]).font(.system(size: 16, weight: .bold, design: .serif))
+                Text(controller.names[w.seat]).font(.system(size: 16, weight: .bold))
                 Text(w.isRobKong ? "抢杠胡" : w.isSelfDraw ? "自摸" : "胡 \(controller.names[w.fromSeat ?? 0]) 的牌")
                     .font(.system(size: 13)).foregroundStyle(.white.opacity(0.75))
                 Spacer()
-                Text("\(w.evaluation.cappedFan) 番").font(.system(size: 15, weight: .heavy, design: .serif)).foregroundStyle(gold)
+                Text("\(w.evaluation.cappedFan) 番").font(.system(size: 15, weight: .heavy)).foregroundStyle(gold)
             }
             HStack(spacing: 1.5) {
                 ForEach(w.melds) { m in
@@ -99,7 +91,7 @@ struct SettlementView: View {
             }
         }
         .padding(10)
-        .background(RoundedRectangle(cornerRadius: 10).fill(.white.opacity(0.06)))
+        .background(RoundedRectangle(cornerRadius: 10).fill(.black.opacity(0.22)))
     }
 
     func tileImage(_ k: TileKind) -> some View {

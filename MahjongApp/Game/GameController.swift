@@ -76,7 +76,7 @@ final class GameController {
         self.scene = scene
         let seed = UInt64.random(in: .min ... .max)      // 系统级真随机，不用时间当种子
         self.rng = SeededRandom(seed: .random(in: .min ... .max))
-        let seatNames = ["我", "王叔", "李姐", "阿强"]
+        let seatNames = [Pref.nickname, "王叔", "李姐", "阿强"]
         self.names = seatNames
         self.game = MahjongGame(rules: rules, seed: seed, names: seatNames, dealer: 0)
         self.scores = Array(repeating: rules.startingScore, count: 4)
@@ -86,8 +86,7 @@ final class GameController {
             MahjongAI(personality: AIPersonality.presets[2]),
             MahjongAI(personality: AIPersonality.presets[1]),
         ]
-        let cantonese = rules.scoring == .cantonese || rules.scoring == .guangdongTuidao
-        SoundEngine.shared.voiceLanguage = cantonese ? "zh-HK" : rules.scoring == .taiwan ? "zh-TW" : "zh-CN"
+        applyPreferences()
     }
 
     var useCantonese: Bool { SoundEngine.shared.voiceLanguage == "zh-HK" }
@@ -101,7 +100,7 @@ final class GameController {
             SoundEngine.shared.start()
             await self.scene.buildRoom()
             await self.scene.prepareTiles(self.rules.tileSet.makeTiles())
-            if let v = UserDefaults.standard.object(forKey: "cameraMode") as? Int, let m = CameraMode(rawValue: v) { self.scene.applyCamera(m, animated: false) }
+            if let v = UserDefaults.standard.object(forKey: "cameraMode") as? Int, let m = CameraMode(rawValue: v) { self.scene.applyCamera(m) } else { self.scene.applyCamera(.lookUp) }
             self.loading = false
             let env = ProcessInfo.processInfo.environment
             if env["MJ_PLAY"] != nil {
@@ -112,6 +111,25 @@ final class GameController {
             }
             await self.mainLoop()
         }
+    }
+
+    /// 设置页改完立刻生效。
+    func applyPreferences() {
+        let cantonese = rules.scoring == .cantonese || rules.scoring == .guangdongTuidao
+        let auto = cantonese ? "zh-HK" : rules.scoring == .taiwan ? "zh-TW" : "zh-CN"
+        let pick = Pref.d.string(forKey: "dialect") ?? "auto"
+        SoundEngine.shared.voiceLanguage = pick == "auto" ? auto : pick
+        SoundEngine.shared.applySettings()
+        scene.animator.speed = Pref.speed
+        names[humanSeat] = Pref.nickname
+    }
+
+    /// 离桌：把没做完的动作快进掉，等牌局循环真正停下。
+    func shutdown() async {
+        stop()
+        scene.animator.speed = 30
+        await loopTask?.value
+        scene.animator.speed = 1
     }
 
     func stop() {
@@ -131,6 +149,7 @@ final class GameController {
                     print("MJ hand \(handNumber) scores \(scores) sum \(scores.reduce(0, +)) wall \(wallRemaining)")
                     Task { [weak self] in try? await Task.sleep(for: .seconds(2)); self?.nextHand() }
                 }
+                if Task.isCancelled { return }
                 await withCheckedContinuation { self.nextHandContinuation = $0 }
                 if Task.isCancelled { return }
                 phase = .waiting
@@ -195,6 +214,7 @@ final class GameController {
             scene.setTurn(opts.seat)
             if opts.seat == humanSeat && !autoPlay {
                 phase = .turn(opts)
+                if Pref.d.bool(forKey: "haptics") { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
                 if let miss = game.players[humanSeat].missingSuit,
                    game.players[humanSeat].hand.contains(where: { $0.kind.suit == miss }) {
                     hint = "先打完缺的那门（\(miss.name)）"
@@ -281,7 +301,7 @@ final class GameController {
                 hint = "这张现在不能打"
                 return
             }
-            if selectedTileID == id {
+            if selectedTileID == id || Pref.d.bool(forKey: "oneTap") {
                 scene.select(nil)
                 decide(.discard(tile))
             } else {
@@ -496,6 +516,7 @@ final class GameController {
                     callout(humanSeat, "流局", big: true)
                 }
                 try? await Task.sleep(for: .seconds(1.6))
+                if !autoPlay || ProcessInfo.processInfo.environment["MJ_RECORD"] != nil { PlayerRecord.shared.add(result, seat: humanSeat, variant: rules.variant) }
                 phase = .handOver(result)
             }
         }

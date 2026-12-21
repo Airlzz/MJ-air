@@ -140,3 +140,11 @@ python3 Tools/room/make_felt.py MahjongApp/Room                               # 
 原模型是 AI 生成的整块网格：没有骨骼、穿泳装，所以只取头，接到 MakeHuman 的 T 恤牛仔裤身体上；粉发那位的棒棒糖和手已去掉，右下半脸用左半脸镜像补齐。
 重做：先 `blender -b --python Tools/align_girl.py -- <glb> <输出前缀>` 转正（五官像素坐标写在脚本里，只适用于这两个模型；粉发那位靠路径里含 lolipop 识别），再 `blender -b --python Tools/fuse_girl.py -- <data> <输出目录> <seat0_pink|seat2_yuki> <npz> <glb>`。合眼角度在 `RealCharacter.load` 里按人物设。
 换回：把 `ThirdParty/backup/seat0_me*`、`seat2_li*` 拷回 `MahjongApp/Characters`，并改 `TableScene.characterResources`。
+
+## 主页、开场和设置（v0.4）
+
+- 开场 `Views/SplashView.swift`：空壳出品、绝对精品、禁赌提示；后台同时搭场景。
+- 主页 `Scene/Lobby.swift`：“三缺一”，菜单是桌上的 3D 牌。主页和牌局共用一个 `TableScene`，入座和离桌不重新加载。
+- 面板 `Views/Panels.swift`、`Views/SettingsView.swift`，统一的牌和台呢样式在 `Views/Theme.swift`；设置项在 `Game/Preferences.swift`。
+- 菜单牌和标题字：`python3 Tools/make_menu.py`（需要“魏碑-简”字体）。
+- 调试：`MJ_PANEL=play|online|friends|record|rules|settings` 直接打开面板，`MJ_TAB=声音` 指定设置页签。

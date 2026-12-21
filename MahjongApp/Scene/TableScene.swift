@@ -56,7 +56,7 @@ final class TableScene {
     var wildKind: TileKind?
 
     // 牌墙
-    private var wallTransforms: [Int: Transform] = [:]   // tile id -> 牌墙里的位置
+    var wallTransforms: [Int: Transform] = [:]   // tile id -> 牌墙里的位置
     /// 河牌落下后的位置：真人随手一丢，落在哪就是哪，之后不再整理。
     var discardPlacement: [Int: Transform] = [:]
     private(set) var characters: [any TablePerson] = []
@@ -65,7 +65,17 @@ final class TableScene {
     static let hasBeard = Bundle.main.url(forResource: "seat3_beard", withExtension: "usdz", subdirectory: "Characters") != nil
         || Bundle.main.url(forResource: "seat3_beard", withExtension: "usdz") != nil
     static let characterResources = ["seat0_pink", "seat1_suit", "seat2_yuki", hasBeard ? "seat3_beard" : "seat3_qiang"]
-    private var showcaseOn = false
+    var showcaseOn = false
+    // 主页
+    let lobbyRoot = Entity()
+    var menuTiles: [LobbyMenu: Entity] = [:]
+    var menuRest: [LobbyMenu: Transform] = [:]
+    var titleTiles: [Entity] = []
+    var menuBusy = false
+    var focused: Int?
+    var focusEnded: TimeInterval = 0
+    var lobbyTicket = 0
+    var fovGoal: Float = 48
     // 小动作：每个座位同一时间最多一个，正式动作一来就让路
     var gestures: [Task<Void, Never>?] = [nil, nil, nil, nil]
     var fiddled: [Set<Int>] = [[], [], [], []]           // 正被小动作挪动的牌，排版时先不管
@@ -89,6 +99,16 @@ final class TableScene {
     var orbitDistance: Float = 1.4
 
     // MARK: - 搭建
+
+    /// 画质：省电时关掉抗锯齿。
+    func applyQuality(_ content: inout RealityViewCameraContent, fine: Bool) {
+        content.renderingEffects.antialiasing = fine ? .multisample4X : .none
+    }
+
+    func setHomeMode() {
+        cameraMode = .lookUp
+        fovGoal = Self.homeFov
+    }
 
     func setup(content: inout RealityViewCameraContent) {
         content.camera = .virtual
@@ -168,55 +188,13 @@ final class TableScene {
             let t0 = self.logFrames ? CFAbsoluteTimeGetCurrent() : 0
             for c in self.characters { c.update(dt: dt) }
             if self.logFrames { self.bodyCost += CFAbsoluteTimeGetCurrent() - t0 }
+            let fov = self.camera.camera.fieldOfViewInDegrees
+            if abs(fov - self.fovGoal) > 0.02 { self.camera.camera.fieldOfViewInDegrees = fov + (self.fovGoal - fov) * min(1, dt * 4.5) }
             self.refreshFaces()
             self.fidget(now)
             return true
         }
     }
-
-    // MARK: - 主页展示
-
-    /// 主页：桌上砌好牌墙，四个人手里有牌，镜头绕桌慢慢转，牌友偶尔理牌、端茶。
-    func startShowcase() {
-        showcaseOn = true
-        for c in characters { c.setFirstPerson(false) }
-        cameraMode = .free
-        orbitPitch = 0.36
-        orbitDistance = 2.0
-        orbitYaw = 0.6
-        camera.transform = cameraTransform(.free)
-        Task {
-            let r = MahjongCore.RuleSet.sichuan
-            var all = r.tileSet.makeTiles()
-            await prepareTiles(all)
-            all.shuffle()
-            setWinds(dealer: 0)
-            buildWall(tiles: Array(all), dealer: 0, dice: [3, 4])
-            for t in all { if let e = entities[t.id], let tr = wallTransforms[t.id] { e.transform = tr } }
-            for s in 0..<4 {
-                let hand = Array(all[(s * 13)..<(s * 13 + 13)])
-                seats[s].hand = hand.sortedForHand()
-                seats[s].revealed = false
-            }
-            for s in 0..<4 { for (id, tr) in targets(for: s) { entities[id]?.transform = tr } }
-        }
-        animator.every { [weak self] _ in
-            guard let self, self.showcaseOn else { return false }
-            #if targetEnvironment(simulator)
-            // 调试：MJ_CAM="眼x,眼y,眼z,看x,看y,看z,视角" 固定镜头
-            if let v = ProcessInfo.processInfo.environment["MJ_CAM"]?.split(separator: ",").compactMap({ Float($0) }), v.count == 7 {
-                self.camera.transform = Self.look(from: [v[0], v[1], v[2]], at: [v[3], v[4], v[5]])
-                self.camera.camera.fieldOfViewInDegrees = v[6]
-                return true
-            }
-            #endif
-            self.orbitYaw += 0.0018
-            self.camera.transform = self.cameraTransform(.free)
-            return true
-        }
-    }
-
-    func stopShowcase() { showcaseOn = false }
 
     /// 为一套牌建实体（每种玩法的牌数不同）。
     func prepareTiles(_ allTiles: [Tile]) async {
@@ -623,13 +601,13 @@ final class TableScene {
     // MARK: - 相机
 
     func cameraTransform(_ mode: CameraMode) -> Transform {
-        if let d = Self.debugCamera { camera.camera.fieldOfViewInDegrees = d.1; return d.0 }
+        if let d = Self.debugCamera { fovGoal = d.1; return d.0 }
         let top = Dim.tableY
         switch mode {
         case .seat:
             return Self.look(from: [0, top + 0.37, 0.67], at: [0, top - 0.01, 0.10])
         case .lookUp:
-            return Self.look(from: [0, top + 0.54, 0.72], at: [0, top + 0.02, -0.20])
+            return Self.look(from: [0, top + 0.54, 0.72], at: [0, top - 0.005, -0.20])
         case .overhead:
             return Self.look(from: [0, top + 1.16, 0.30], at: [0, top, 0.02])
         case .cinematic:
@@ -645,7 +623,11 @@ final class TableScene {
     /// 牌友胸前在屏幕上的位置（0...1），名牌贴在那里，不挡脸。第一人称时返回 nil。
     func badgeAnchor(_ seat: Int, aspect: Float) -> SIMD2<Float>? {
         guard !cameraMode.isFirstPerson || Self.debugCamera != nil else { return nil }
-        let p = Self.seatRotation(seat).act([0, 0.90, 0.70])
+        return project(Self.seatRotation(seat).act([0, 0.90, 0.70]), aspect: aspect)
+    }
+
+    /// 世界坐标 → 屏幕（0...1）。
+    func project(_ p: SIMD3<Float>, aspect: Float) -> SIMD2<Float>? {
         let v = camera.transform.matrix.inverse * SIMD4(p, 1)
         guard v.z < -0.05 else { return nil }
         let f = 1 / tan(camera.camera.fieldOfViewInDegrees * .pi / 360)
@@ -683,7 +665,7 @@ final class TableScene {
         }
         cameraMode = mode
         if humanSeat < characters.count { characters[humanSeat].setFirstPerson(mode.isFirstPerson) }
-        camera.camera.fieldOfViewInDegrees = mode == .overhead ? 50 : mode == .lookUp ? 64 : 48
+        fovGoal = mode == .overhead ? 50 : mode == .lookUp ? 64 : 48
         let tr = cameraTransform(mode)
         if animated {
             animator.launch(camera, to: tr, duration: 0.9, ease: .easeInOut)

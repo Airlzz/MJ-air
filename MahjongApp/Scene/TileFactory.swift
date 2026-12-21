@@ -91,6 +91,20 @@ final class TileFactory {
         }
     }
 
+    /// 招牌用的大牌（主页标题、菜单），刻法和打牌用的一样。
+    func makeSign(_ name: String) async -> ModelEntity? {
+        var m = Self.jade()
+        m.clearcoat = .init(floatLiteral: 0.10)
+        guard let u = TileFaceRenderer.url(name, "jpg"), let t = try? await TextureResource(contentsOf: u, options: .init(semantic: .color)) else { return nil }
+        m.baseColor = .init(tint: UIColor(white: 0.74, alpha: 1), texture: .init(t))
+        if let u = TileFaceRenderer.url(name + "_n", "png"), let n = try? await TextureResource(contentsOf: u, options: .init(semantic: .normal)) { m.normal = .init(texture: .init(n)) }
+        let e = ModelEntity(mesh: mesh, materials: [m])
+        e.components.set(GroundingShadowComponent(castsShadow: true))
+        e.components.set(CollisionComponent(shapes: [.generateBox(width: Dim.tileW, height: Dim.tileH, depth: Dim.tileD)]))
+        e.components.set(InputTargetComponent())
+        return e
+    }
+
     func makeTile(_ tile: Tile) -> ModelEntity {
         let e = ModelEntity(mesh: mesh, materials: [blank])
         e.name = "tile-\(tile.id)"

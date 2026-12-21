@@ -1,73 +1,13 @@
 import SwiftUI
-import RealityKit
 import MahjongCore
-
-struct GameView: View {
-    let rules: RuleSet
-    var onExit: () -> Void
-
-    @State private var scene = TableScene()
-    @State private var controller: GameController?
-    @State private var lastDrag: CGSize = .zero
-    @State private var lastMagnify: CGFloat = 1
-
-    var body: some View {
-        ZStack {
-            RealityView { content in
-                scene.setup(content: &content)
-            }
-            .ignoresSafeArea()
-            .gesture(
-                SpatialTapGesture().targetedToAnyEntity().onEnded { value in
-                    if let id = scene.tileID(from: value.entity) { controller?.tapTile(id) }
-                }
-            )
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 8)
-                    .onChanged { v in
-                        let dx = Float(v.translation.width - lastDrag.width)
-                        let dy = Float(v.translation.height - lastDrag.height)
-                        lastDrag = v.translation
-                        scene.orbit(dx: dx, dy: dy)
-                    }
-                    .onEnded { _ in lastDrag = .zero }
-            )
-            .simultaneousGesture(
-                MagnifyGesture()
-                    .onChanged { v in
-                        scene.zoom(Float(v.magnification / lastMagnify))
-                        lastMagnify = v.magnification
-                    }
-                    .onEnded { _ in lastMagnify = 1 }
-            )
-
-            if let c = controller {
-                HUDView(controller: c, onExit: {
-                    c.stop()
-                    onExit()
-                })
-            }
-        }
-        .onAppear { UIApplication.shared.isIdleTimerDisabled = true }   // 打牌时不自动锁屏
-        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
-        .background(Color.black)
-        .onAppear {
-            if controller == nil {
-                let c = GameController(rules: rules, scene: scene)
-                controller = c
-                c.start()
-            }
-        }
-        .onDisappear { controller?.stop() }
-    }
-}
 
 // MARK: - HUD
 
 struct HUDView: View {
     @Bindable var controller: GameController
     var onExit: () -> Void
-    @State private var showCameraMenu = false
+    var onSettings: () -> Void
+    @AppStorage("showWaits") private var showWaits = true
 
     private let gold = Color(red: 0.96, green: 0.78, blue: 0.42)
 
@@ -140,17 +80,6 @@ struct HUDView: View {
                         .transition(.opacity)
                 }
 
-                if controller.loading {
-                    ZStack {
-                        Color.black.opacity(0.85).ignoresSafeArea()
-                        VStack(spacing: 14) {
-                            ProgressView().tint(gold)
-                            Text("正在布置棋牌室、刻牌面…")
-                                .font(.system(size: 16, design: .serif))
-                                .foregroundStyle(.white.opacity(0.8))
-                        }
-                    }
-                }
             }
             .animation(.spring(duration: 0.35), value: controller.callouts)
             .animation(.easeOut(duration: 0.5), value: controller.floats)
@@ -186,6 +115,7 @@ struct HUDView: View {
             Button { controller.setAutoPlay(!controller.autoPlay) } label: {
                 pill(controller.autoPlay ? "托管中" : "托管", systemImage: controller.autoPlay ? "bolt.fill" : "bolt", active: controller.autoPlay)
             }
+            Button(action: onSettings) { pill("设置", systemImage: "gearshape.fill") }
             Button(action: onExit) { pill("离桌", systemImage: "rectangle.portrait.and.arrow.right") }
         }
         .padding(.horizontal, 18)
@@ -277,10 +207,10 @@ struct HUDView: View {
         case .turn(let opts):
             HStack(spacing: 12) {
                 ForEach(opts.kongKinds, id: \.self) { k in
-                    actionButton("杠", sub: k.name, color: Color(red: 0.2, green: 0.45, blue: 0.85)) { controller.decide(.kong(k)) }
+                    actionButton("杠", sub: k.name, color: Paint.ink) { controller.decide(.kong(k)) }
                 }
                 if opts.canSelfWin {
-                    actionButton(controller.rules.scoring == .cantonese ? "自摸" : "胡", sub: "自摸", color: Color(red: 0.85, green: 0.2, blue: 0.12)) {
+                    actionButton(controller.rules.scoring == .cantonese ? "自摸" : "胡", sub: "自摸", color: Paint.red) {
                         controller.decide(.selfWin)
                     }
                 }
@@ -301,22 +231,22 @@ struct HUDView: View {
                 }
                 ForEach(Array(options.enumerated()), id: \.offset) { _, opt in
                     switch opt {
-                    case .win: actionButton("胡", sub: nil, color: Color(red: 0.85, green: 0.2, blue: 0.12)) { controller.decide(.claim(.win)) }
-                    case .kong: actionButton("杠", sub: nil, color: Color(red: 0.2, green: 0.45, blue: 0.85)) { controller.decide(.claim(.kong)) }
-                    case .pong: actionButton("碰", sub: nil, color: Color(red: 0.15, green: 0.55, blue: 0.3)) { controller.decide(.claim(.pong)) }
+                    case .win: actionButton("胡", sub: nil, color: Paint.red) { controller.decide(.claim(.win)) }
+                    case .kong: actionButton("杠", sub: nil, color: Paint.ink) { controller.decide(.claim(.kong)) }
+                    case .pong: actionButton("碰", sub: nil, color: Paint.green) { controller.decide(.claim(.pong)) }
                     case .chi(let start):
-                        actionButton("吃", sub: "\(start.rank)\(start.rank + 1)\(start.rank + 2)", color: Color(red: 0.55, green: 0.35, blue: 0.15)) {
+                        actionButton("吃", sub: "\(start.rank)\(start.rank + 1)\(start.rank + 2)", color: Paint.green) {
                             controller.decide(.claim(opt))
                         }
                     }
                 }
-                actionButton("过", sub: nil, color: Color(white: 0.35)) { controller.decide(.pass) }
+                actionButton("过", sub: nil, color: Paint.ink.opacity(0.55)) { controller.decide(.pass) }
             }
         case .exchange:
             HStack(spacing: 12) {
                 Text("已选 \(controller.exchangeSelection.count)/3")
                     .font(.system(size: 14, weight: .semibold, design: .serif)).foregroundStyle(.white)
-                actionButton("换", sub: "确认", color: Color(red: 0.75, green: 0.5, blue: 0.1)) { controller.confirmExchange() }
+                actionButton("换", sub: "确认", color: Paint.red) { controller.confirmExchange() }
                     .opacity(controller.exchangeSelection.count == 3 ? 1 : 0.5)
             }
         case .missingSuit(let suggested):
@@ -324,7 +254,7 @@ struct HUDView: View {
                 Text("定缺").font(.system(size: 16, weight: .bold, design: .serif)).foregroundStyle(.white)
                 ForEach(controller.rules.tileSet.suitsPresent, id: \.self) { s in
                     actionButton(s.name, sub: s == suggested ? "推荐" : nil,
-                                 color: s == suggested ? Color(red: 0.8, green: 0.3, blue: 0.1) : Color(white: 0.3)) {
+                                 color: s == suggested ? Paint.red : Paint.ink) {
                         controller.decide(.missingSuit(s))
                     }
                 }
@@ -337,18 +267,13 @@ struct HUDView: View {
     func actionButton(_ title: String, sub: String?, color: Color, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 0) {
-                Text(title).font(.system(size: 26, weight: .black, design: .serif))
-                if let sub { Text(sub).font(.system(size: 10, weight: .semibold)).opacity(0.85) }
+                Text(title).font(.system(size: title.count > 1 ? 22 : 30, weight: .black))
+                if let sub { Text(sub).font(.system(size: 11, weight: .bold)).opacity(0.8) }
             }
-            .foregroundStyle(.white)
-            .frame(width: 64, height: 64)
-            .background(
-                Circle().fill(RadialGradient(colors: [color.opacity(1), color.opacity(0.65)], center: .topLeading, startRadius: 2, endRadius: 70))
-                    .overlay(Circle().strokeBorder(.white.opacity(0.5), lineWidth: 1.5))
-                    .shadow(color: color.opacity(0.7), radius: 8, y: 3)
-            )
+            .foregroundStyle(color)
+            .frame(width: 58, height: 72)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(TileButtonStyle(depth: 8, radius: 11))
     }
 
     func horseView(_ h: HorseShow) -> some View {
@@ -383,7 +308,7 @@ struct HUDView: View {
         if case .turn = controller.phase {
             EmptyView()
         } else {
-            let waits = controller.humanWaits
+            let waits = showWaits ? controller.humanWaits : []
             if !waits.isEmpty {
                 HStack(spacing: 4) {
                     Text("听").font(.system(size: 13, weight: .bold, design: .serif)).foregroundStyle(gold)

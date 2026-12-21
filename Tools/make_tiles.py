@@ -120,8 +120,8 @@ def build(s, n):
             for k in range(5): a = k * 1.2566 + i; E(d, x + 10 * math.cos(a), y + 10 * math.sin(a), 7.5)
     return f
 
-def render(s, n):
-    f = build(s, n); size = (W, H)
+def render(s, n, f=None):
+    f = f or build(s, n); size = (W, H)
     img = np.ones((H, W, 3), np.float32) * np.array(BASE, np.float32); cov = np.zeros((H, W), np.float32)
     for m, c in f.layers:
         a = np.asarray(m.resize(size, Image.LANCZOS), np.float32)[..., None] / 255; img = img * (1 - a) + np.array(c, np.float32) * a; cov = np.maximum(cov, a[..., 0])
@@ -137,10 +137,11 @@ def render(s, n):
     Image.fromarray(np.clip(img, 0, 255).astype(np.uint8)).save(f"{OUT}/t_{s}{n}.jpg", quality=94, subsampling=0)
     Image.fromarray(((N * .5 + .5) * 255 + .5).astype(np.uint8)).save(f"{OUT}/t_{s}{n}_n.png", optimize=True)
 
-ALL = [("wan", 9), ("tong", 9), ("tiao", 9), ("wind", 4), ("dragon", 3), ("flower", 8)]
-for s, c in ALL:
-    for n in range(1, c + 1): render(s, n)
-sheet = Image.new("RGB", (9 * 200, 6 * 265), (60, 60, 62))
-for r, (s, c) in enumerate(ALL):
-    for n in range(1, c + 1): sheet.paste(Image.open(f"{OUT}/t_{s}{n}.jpg").resize((190, 253), Image.LANCZOS), ((n - 1) * 200 + 5, r * 265 + 6))
-sheet.save(os.environ.get("SHEET", "/tmp/tiles_sheet.png"))
+if __name__ == "__main__":
+    ALL = [("wan", 9), ("tong", 9), ("tiao", 9), ("wind", 4), ("dragon", 3), ("flower", 8)]
+    for s, c in ALL:
+        for n in range(1, c + 1): render(s, n)
+    sheet = Image.new("RGB", (9 * 200, 6 * 265), (60, 60, 62))
+    for r, (s, c) in enumerate(ALL):
+        for n in range(1, c + 1): sheet.paste(Image.open(f"{OUT}/t_{s}{n}.jpg").resize((190, 253), Image.LANCZOS), ((n - 1) * 200 + 5, r * 265 + 6))
+    sheet.save(os.environ.get("SHEET", "/tmp/tiles_sheet.png"))

@@ -7,26 +7,35 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		00588DB8FAD48BC5B711AD64 /* w_options.png in Resources */ = {isa = PBXBuildFile; fileRef = 781BBB54CCC0354910B31046 /* w_options.png */; };
 		02084C8E9EE1100BC93CDE8A /* t_tong9_n.png in Resources */ = {isa = PBXBuildFile; fileRef = EBC34A925E329DB803C99FA8 /* t_tong9_n.png */; };
 		03B7F6B491848BEDAA17CDBC /* t_tiao8_n.png in Resources */ = {isa = PBXBuildFile; fileRef = E6D6FF8204B768F5A64005E7 /* t_tiao8_n.png */; };
 		03E354E28386FC2C86727562 /* t_tong8.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 26169015967823EEFE36B4FF /* t_tong8.jpg */; };
+		05E6D3423C6BB3693746BD41 /* t_menu_play.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 6D2741D9EC49362A5200EB3A /* t_menu_play.jpg */; };
 		0950EF54DB944533739A1A23 /* t_tiao6.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 14F15F19DD41DC2D63341A97 /* t_tiao6.jpg */; };
 		0B1DC4E61E0D3DC8CA1599CE /* t_tiao1_n.png in Resources */ = {isa = PBXBuildFile; fileRef = 688073F57303D88FD2D6D974 /* t_tiao1_n.png */; };
 		0C07273236CA4BDFAF7182CF /* table.usdc in Resources */ = {isa = PBXBuildFile; fileRef = 1B3B3176D59F3C5E3ED311AD /* table.usdc */; };
+		0D001D2957B8F4EE97C7D821 /* w_maker.png in Resources */ = {isa = PBXBuildFile; fileRef = 0EB4BFC522CE81F6B93266A7 /* w_maker.png */; };
 		0DAB78CC1F891C123D210ECB /* t_wan7.jpg in Resources */ = {isa = PBXBuildFile; fileRef = DC80B70F5E7DB866D07319BD /* t_wan7.jpg */; };
 		0DC658649052E4FE1CBAE5AD /* t_flower3.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 75C446CBA8AACCB08FC191E6 /* t_flower3.jpg */; };
 		14D579A00B03282EA403691B /* t_flower6_n.png in Resources */ = {isa = PBXBuildFile; fileRef = D0438417006568518B751206 /* t_flower6_n.png */; };
 		164FDA7660A8B1F4E448BA9B /* GameView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D622F84BA15E7B70103DA649 /* GameView.swift */; };
+		195A0B476E0231F7A1594271 /* t_menu_friends.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 9162ADBBD5DC7A9FCF8E97A3 /* t_menu_friends.jpg */; };
 		19BAFF6DA591259BC57C49BE /* t_wind2_n.png in Resources */ = {isa = PBXBuildFile; fileRef = B25212A8F9BA1AD41C1C19BA /* t_wind2_n.png */; };
 		1B0FAD1DF4E0583E7377EB2E /* t_flower5_n.png in Resources */ = {isa = PBXBuildFile; fileRef = 3B98312ABCDDD5206E889F98 /* t_flower5_n.png */; };
+		1C771ADFA5EE0CDE9E538C9F /* t_title_ke.jpg in Resources */ = {isa = PBXBuildFile; fileRef = DE1BCE7ECEC5154408CC2CCC /* t_title_ke.jpg */; };
 		1ED1BCCAE9597D5B50602A60 /* MahjongCore in Frameworks */ = {isa = PBXBuildFile; productRef = B344EC9CEF9CFAE0B5AF6AB7 /* MahjongCore */; };
 		1FB0D2A95B1389EA58F2D043 /* t_flower6.jpg in Resources */ = {isa = PBXBuildFile; fileRef = D077B9B081E9127818E3C66F /* t_flower6.jpg */; };
+		20F0C16D11CA16875EC81133 /* t_title_jiang.jpg in Resources */ = {isa = PBXBuildFile; fileRef = D7D19F8C6479B76BF6795930 /* t_title_jiang.jpg */; };
+		21615454185DD13B49D14A4F /* t_menu_rules.jpg in Resources */ = {isa = PBXBuildFile; fileRef = CA208B0C9FC6A631B331890F /* t_menu_rules.jpg */; };
 		223779B4B1D3C7673E7BF783 /* t_flower2.jpg in Resources */ = {isa = PBXBuildFile; fileRef = EE3B7A4884C6FE5C792A6C27 /* t_flower2.jpg */; };
+		24506FB11AC781F9F172D2E8 /* w_hongKongOldStyle.png in Resources */ = {isa = PBXBuildFile; fileRef = 40CE21FAB6E4C03E02A9D9F9 /* w_hongKongOldStyle.png */; };
 		248955113CF882B4B34A7940 /* t_tong2.jpg in Resources */ = {isa = PBXBuildFile; fileRef = B77622750A514EBB6AE10460 /* t_tong2.jpg */; };
-		26DD7F9D6A32C4B956789CD5 /* MenuView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEAFE6D69F2246E99C718CD7 /* MenuView.swift */; };
+		25C5A2C8793D34F570BBE95D /* t_title_kong.jpg in Resources */ = {isa = PBXBuildFile; fileRef = B55810E83830B670A76E031D /* t_title_kong.jpg */; };
 		27494C407126EEAF07FD6C11 /* TableScene.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EEE043794D0C4FFBC614D07 /* TableScene.swift */; };
 		28585FC764C73B1ADBFD4441 /* t_tiao7.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 4C43944703EA453496155823 /* t_tiao7.jpg */; };
 		2BD2D3EEA9CEBBAAC239BDCC /* t_wan4_n.png in Resources */ = {isa = PBXBuildFile; fileRef = AF74BEA71545F4A92EB7C09C /* t_wan4_n.png */; };
+		2D1297EA3633DCD11947CB00 /* w_settle.png in Resources */ = {isa = PBXBuildFile; fileRef = E5AC946526EA4BBB4CB6E615 /* w_settle.png */; };
 		2FDD33E790B4A69730096933 /* room_chairs.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 703A1108D47FB4BD3742A6E7 /* room_chairs.jpg */; };
 		3102F67D04F3C46B9AF0A4D8 /* t_dragon3_n.png in Resources */ = {isa = PBXBuildFile; fileRef = B17BFC07142667791D35543E /* t_dragon3_n.png */; };
 		337CA910E12E0DA3A36FC0C8 /* t_flower4_n.png in Resources */ = {isa = PBXBuildFile; fileRef = 6B495690F242B2F7B4E16A7E /* t_flower4_n.png */; };
@@ -35,47 +44,70 @@
 		388B2298C10DE99DC0EAD3ED /* RealCharacter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91BABD5F703C52E35060153A /* RealCharacter.swift */; };
 		3A5B55AE0A36F89B35FC446F /* Character.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C98F53BF77A348F686FB3FB /* Character.swift */; };
 		3E7453D514A549277AEA5C9C /* room_shell.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 5B63E247AA284F14C23E2D47 /* room_shell.jpg */; };
+		3FB58430176B3FBFA3334E73 /* w_app.png in Resources */ = {isa = PBXBuildFile; fileRef = 30FAB746F3AB5915A499F089 /* w_app.png */; };
 		3FCADF96C7B5F9D9A6DE3DC8 /* t_wan2.jpg in Resources */ = {isa = PBXBuildFile; fileRef = A7BB461981BBBB5775D25E54 /* t_wan2.jpg */; };
 		403979EA8D823AD62E0F5507 /* t_tiao7_n.png in Resources */ = {isa = PBXBuildFile; fileRef = 150C4D58B23F2EE3D122E1CE /* t_tiao7_n.png */; };
 		408512618AC3C4D88FCF2CA6 /* t_tiao3.jpg in Resources */ = {isa = PBXBuildFile; fileRef = B2344CF9443A91B09A53AC3D /* t_tiao3.jpg */; };
+		40F74F3FE2EEDF14430B8C08 /* w_record.png in Resources */ = {isa = PBXBuildFile; fileRef = E96E6E8DCD96F44DA7201C32 /* w_record.png */; };
 		4220A121A483A66A79D356C6 /* t_tong6.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 711D39BFB29AAEE203D2703C /* t_tong6.jpg */; };
 		42DD87FA4E1259867678DBD6 /* room_props.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 1345D3BDF13CA4DCDE8E86C6 /* room_props.jpg */; };
 		44A4FA562B8FF47B404A48CB /* t_wan1.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 52383AADA7F1D0DC06FCA41C /* t_wan1.jpg */; };
 		4709E930F237578DEC7255C2 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 9B618D8F37031DD042BB50DF /* Assets.xcassets */; };
 		47A1ED3EA17835B67A5AAD17 /* t_tong3_n.png in Resources */ = {isa = PBXBuildFile; fileRef = 25515C802C34AF82EDB2E624 /* t_tong3_n.png */; };
+		49C25F1B953ED10ACC5A2268 /* t_menu_settings_n.png in Resources */ = {isa = PBXBuildFile; fileRef = ACEDCA158086AB0947EEF5FA /* t_menu_settings_n.png */; };
+		4BF4BD2E648F84DD03BF4245 /* SplashView.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABF69270C5932629A600967B /* SplashView.swift */; };
+		5131B34C71762B854B23BE14 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21DF4F3B5743AF7DB4F1359A /* Theme.swift */; };
 		539693EF3E575777F88AD09C /* t_wan2_n.png in Resources */ = {isa = PBXBuildFile; fileRef = 39A8EEAB956B858699142D73 /* t_wan2_n.png */; };
+		5602FB73E0CEEB8B50D54AD3 /* t_menu_record.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 951400CB67F55F46B58CB151 /* t_menu_record.jpg */; };
 		560822D79622B86E269D97E1 /* SettlementView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D64881494891AC0CD7CF34AE /* SettlementView.swift */; };
 		58C28B7D69FCE648C3CECCED /* t_tong4_n.png in Resources */ = {isa = PBXBuildFile; fileRef = C5096B6F6589826BA72F1997 /* t_tong4_n.png */; };
 		5D2112FB6AD09284D5D736AE /* t_tiao3_n.png in Resources */ = {isa = PBXBuildFile; fileRef = 9D396639EB1ACC0E984F6055 /* t_tiao3_n.png */; };
+		62DC921D86E50B42E1B44A0A /* t_menu_friends_n.png in Resources */ = {isa = PBXBuildFile; fileRef = CF8F7E4983473C9C47B1AD0D /* t_menu_friends_n.png */; };
 		64CC527A11141F767D21BA59 /* RoomBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24D53E8AAF3E93CBA59311A1 /* RoomBuilder.swift */; };
 		650D97FA01ACB31675B47D82 /* t_tong5_n.png in Resources */ = {isa = PBXBuildFile; fileRef = 68F4AE8C1A9B9B2DF642458E /* t_tong5_n.png */; };
+		65595263DB516D9FD71D330D /* t_menu_settings.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 81431A4836A51212B00C621C /* t_menu_settings.jpg */; };
+		65A7D5222306F528D9534F98 /* w_guangdongTuidao136.png in Resources */ = {isa = PBXBuildFile; fileRef = 53409C46ACFA90F6ADE535AD /* w_guangdongTuidao136.png */; };
 		67C0B3B965352E01CBDE193B /* t_tong1_n.png in Resources */ = {isa = PBXBuildFile; fileRef = 37A5FF65CE1958C391D9BD4F /* t_tong1_n.png */; };
+		67C8EB875B590C066BDEAF86 /* w_motto.png in Resources */ = {isa = PBXBuildFile; fileRef = F149E921BDB09C7F5E3C40B4 /* w_motto.png */; };
+		6840D68B54C97188FC66A9AE /* w_draw.png in Resources */ = {isa = PBXBuildFile; fileRef = 1D793BD62685BD0D78C7AC40 /* w_draw.png */; };
 		6884B9E7ACBBFF96840D3394 /* t_flower3_n.png in Resources */ = {isa = PBXBuildFile; fileRef = F75C01760946A7BABEC49894 /* t_flower3_n.png */; };
 		6B548E65E06CA97E8F83CAF0 /* t_wan3.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 9FDAEBD3888360E6FA913520 /* t_wan3.jpg */; };
 		6B660F3B4D74C6B108FC45E1 /* t_wan6.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 1AA5EA332F19C8C2CC0B13AD /* t_wan6.jpg */; };
 		6BABC1DCA4B8B01526DAD447 /* t_wan8_n.png in Resources */ = {isa = PBXBuildFile; fileRef = F71B860F99FADC48BF0D64DC /* t_wan8_n.png */; };
 		6D956208D6C3746D17E0693F /* t_tong7.jpg in Resources */ = {isa = PBXBuildFile; fileRef = E780DCE40C3F68AE97FE09B0 /* t_tong7.jpg */; };
 		6DAFA1ED1497891F89792D36 /* t_tong1.jpg in Resources */ = {isa = PBXBuildFile; fileRef = A7F03397AEB3F5EF8048FCDD /* t_tong1.jpg */; };
+		6E31875B8799311014410653 /* w_cantoneseJiPing.png in Resources */ = {isa = PBXBuildFile; fileRef = DBC0908A0581966017C495E0 /* w_cantoneseJiPing.png */; };
+		705326203CE1792E369BBB64 /* t_title_chu_n.png in Resources */ = {isa = PBXBuildFile; fileRef = CE5AAD6E51EADBB8E882504E /* t_title_chu_n.png */; };
 		72097CCE1617FF214312B501 /* t_tong4.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 82851E1BA9413CBF78537C70 /* t_tong4.jpg */; };
+		74419DA861A90FDFFC765574 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2036D7CED5677DBFCB0DF15 /* SettingsView.swift */; };
+		744DC47B624AEFDF989F2512 /* t_menu_rules_n.png in Resources */ = {isa = PBXBuildFile; fileRef = 5D03C5836E541E8C986048EB /* t_menu_rules_n.png */; };
 		7692CAE29AA5B2E8B417C430 /* t_dragon2.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 33ACA91E0EF04E5FA7C34226 /* t_dragon2.jpg */; };
 		77FCF9F6E0FA831F77C25F46 /* felt.jpg in Resources */ = {isa = PBXBuildFile; fileRef = CE13F8DFFB30F80AC1739272 /* felt.jpg */; };
 		7827CA1F0076761F5F9DB485 /* t_tiao4.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 47B4D80C31501B4BBB738DB5 /* t_tiao4.jpg */; };
 		785FA4CD005C0B417CFDA45B /* Animator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49FFF8702CBF117FC7E95331 /* Animator.swift */; };
 		798681777216DA597F826F1E /* t_tiao2.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 3C2A86520DC62BC74CB38F2C /* t_tiao2.jpg */; };
+		812A0E6C566C660405A9E6DC /* t_title_ma.jpg in Resources */ = {isa = PBXBuildFile; fileRef = CB7523F7F247DFB85569ADD0 /* t_title_ma.jpg */; };
 		81BB7F7D3E3A200E929E2F54 /* t_wan9.jpg in Resources */ = {isa = PBXBuildFile; fileRef = A0E879FBC49C676D1F6BF359 /* t_wan9.jpg */; };
+		825CD5D35B9610BE56C2A1B8 /* t_menu_online.jpg in Resources */ = {isa = PBXBuildFile; fileRef = BE78433B21DBB53B9A3BBA4B /* t_menu_online.jpg */; };
 		8385534B63070A7A2FC10BDE /* room_floor.jpg in Resources */ = {isa = PBXBuildFile; fileRef = E5DC3372077AFA2967CEAA03 /* room_floor.jpg */; };
+		8708408FE1DF1CAF2B60932F /* t_menu_play_n.png in Resources */ = {isa = PBXBuildFile; fileRef = B9E3E5862C70E04D1645D892 /* t_menu_play_n.png */; };
 		8781796C1818815A574ED52E /* t_tiao5.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 2A5644A775083A5838FE62F7 /* t_tiao5.jpg */; };
 		8784A547888405D10E2C3806 /* t_wan8.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 211B8154546064BE4BE75DA6 /* t_wan8.jpg */; };
 		88406DAC94C377DD9F44B4BE /* t_tong2_n.png in Resources */ = {isa = PBXBuildFile; fileRef = E81AF5C120A7FEB55A56F7A6 /* t_tong2_n.png */; };
 		8C042866479F6D87E6528118 /* t_tiao1.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 01430CB229E527AD7ECD8C45 /* t_tiao1.jpg */; };
 		8DB77F3A348262C7FA73E303 /* t_flower4.jpg in Resources */ = {isa = PBXBuildFile; fileRef = EEB21983E61AA887583C9256 /* t_flower4.jpg */; };
 		8EA81900D616790615A8C8F7 /* TileFaceRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E9800D9749D8CC3D201F0B6 /* TileFaceRenderer.swift */; };
+		9037A515C81E05D390E88E97 /* w_friends.png in Resources */ = {isa = PBXBuildFile; fileRef = 521786A28F2D7017BEFC9B84 /* w_friends.png */; };
 		91D972A53164D3C9650BB266 /* t_wan1_n.png in Resources */ = {isa = PBXBuildFile; fileRef = B812E44C8A755974A39EB784 /* t_wan1_n.png */; };
 		93DDC54BF066E50F32226F6D /* SoundEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1068D45E3D8EFFCBB67DEAA0 /* SoundEngine.swift */; };
+		93E88699ADB7D0A7A08EC990 /* w_rules.png in Resources */ = {isa = PBXBuildFile; fileRef = 01632697593DF0CF6F98EAE7 /* w_rules.png */; };
 		97B094EEF37039E977282696 /* t_dragon3.jpg in Resources */ = {isa = PBXBuildFile; fileRef = A0AE812CD9EA1D512AADE3D1 /* t_dragon3.jpg */; };
+		9872B17E09124BB2310F2C93 /* t_title_ke_n.png in Resources */ = {isa = PBXBuildFile; fileRef = 1FAA2C0BF672631B7DF4F6FB /* t_title_ke_n.png */; };
 		99EF25839677A50DF2A792C0 /* t_wind1.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 37BEA8604BC6CB80CEE40CF8 /* t_wind1.jpg */; };
 		9E0785E95CD5A9576FBB7A6C /* t_flower7.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 45E43FA98396BD30F2B21866 /* t_flower7.jpg */; };
 		9F9D0DEA037D35C77865B1C6 /* t_wind2.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 051E07968C61A11F2AA18DBC /* t_wind2.jpg */; };
+		A18D7E0715F1A6BE1563AC5A /* w_settings.png in Resources */ = {isa = PBXBuildFile; fileRef = EEF98E97120A1725EB21809D /* w_settings.png */; };
+		A41B2C7CC646FDA72A5AE0E2 /* t_title_chu.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 61BA963034F9C702448A3424 /* t_title_chu.jpg */; };
 		A75C1A5228B6BFC49748410A /* t_wan5_n.png in Resources */ = {isa = PBXBuildFile; fileRef = 49454DB83204A1A5076DBC8E /* t_wan5_n.png */; };
 		A78296700551B0DE9E55C5F2 /* TileFactory.swift in Sources */ = {isa = PBXBuildFile; fileRef = C224714689C9E18E39799047 /* TileFactory.swift */; };
 		A7EA7E232CA46A63B0A5EB2C /* t_dragon1_n.png in Resources */ = {isa = PBXBuildFile; fileRef = 6721750B596CA3472C95F25D /* t_dragon1_n.png */; };
@@ -86,21 +118,27 @@
 		B234731D505357974AD11878 /* ProceduralTextures.swift in Sources */ = {isa = PBXBuildFile; fileRef = F293A5BFA94EDB76B1F83039 /* ProceduralTextures.swift */; };
 		B5EC0A7E1C16F49D1081D859 /* Choreography.swift in Sources */ = {isa = PBXBuildFile; fileRef = E37F5F3513ADBB91C47AE7CD /* Choreography.swift */; };
 		B6547E41E1737F19BA8337E0 /* t_flower1.jpg in Resources */ = {isa = PBXBuildFile; fileRef = A8A4BC432806B979D95678E1 /* t_flower1.jpg */; };
+		B6DE2E3A44617BD60A242F2F /* w_guobiao.png in Resources */ = {isa = PBXBuildFile; fileRef = DE24EC0DF596A522601FEC8E /* w_guobiao.png */; };
 		B7F21A6EADB4B4CB064EFEF5 /* t_tong5.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 518B4F8F407C6A7172049E38 /* t_tong5.jpg */; };
 		B8A7FC060C24F206D765A39C /* t_flower2_n.png in Resources */ = {isa = PBXBuildFile; fileRef = E52790065D369F9260A33FF1 /* t_flower2_n.png */; };
 		BC3CB8CF95EEA65C3F198312 /* t_flower8.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 9D27159E096510B793A2E470 /* t_flower8.jpg */; };
 		BC3E60103E091BE33AAA3E12 /* t_tong9.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 3AD223F7DE312DD3CF5D3803 /* t_tong9.jpg */; };
+		BCA1C094EB0E953DEBCA97FF /* w_lobby.png in Resources */ = {isa = PBXBuildFile; fileRef = 4CF7CE5936B21582DA97D467 /* w_lobby.png */; };
 		BEEDD9F3D0F0B078E603B003 /* t_wan5.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 7A7B72F1221F84495AD8D623 /* t_wan5.jpg */; };
+		BFE184EFBA53981A1F5417F8 /* w_sichuanBloodBattle.png in Resources */ = {isa = PBXBuildFile; fileRef = C6639F0998B1B938FDA49F7D /* w_sichuanBloodBattle.png */; };
+		C0109143CAC90CE6AFECDEDE /* w_online.png in Resources */ = {isa = PBXBuildFile; fileRef = 2F10625016CFC186F105FECF /* w_online.png */; };
 		C283FE7FBFE324D6B43D7241 /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE98AA151AA6767C188B8B /* HomeView.swift */; };
 		C2EC4A4A902D425AE5FE808D /* Characters in Resources */ = {isa = PBXBuildFile; fileRef = F0BB39420E935D079B036FB3 /* Characters */; };
 		C5B52284CC097ADC008B5563 /* t_wind3.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 5DCA1541855411A7E70832F4 /* t_wind3.jpg */; };
 		C7776585D8B4379FB8CF4107 /* t_wan9_n.png in Resources */ = {isa = PBXBuildFile; fileRef = 32CC4C752F32FF18CBF42758 /* t_wan9_n.png */; };
+		C9046F56EF739C5B1EF5824C /* Lobby.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89132388036627B744FF2B82 /* Lobby.swift */; };
 		C91FF991F28F93DBB5DDCC1C /* t_flower8_n.png in Resources */ = {isa = PBXBuildFile; fileRef = CB266D7D175CEE97F71FBC79 /* t_flower8_n.png */; };
 		C9308E5414DDFA2920D42EE2 /* t_wan3_n.png in Resources */ = {isa = PBXBuildFile; fileRef = 455F95871BB640B08AA59539 /* t_wan3_n.png */; };
 		C9CC479105B1B801C0603FD0 /* room_env.hdr in Resources */ = {isa = PBXBuildFile; fileRef = 8FC1766C17967857B20005CF /* room_env.hdr */; };
 		CA608B8B964388203E15B922 /* t_wind3_n.png in Resources */ = {isa = PBXBuildFile; fileRef = 1FAA007BA9934711D206E555 /* t_wind3_n.png */; };
 		CADDE8FBF22B09A10EACFEA8 /* KongKeMahjongApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5F1CFF2CDF6857021F24BE1 /* KongKeMahjongApp.swift */; };
 		CD8F99D3CE9C0366A654AF83 /* t_tiao2_n.png in Resources */ = {isa = PBXBuildFile; fileRef = 1C5AF69EBBA8E1258A24C951 /* t_tiao2_n.png */; };
+		CDA1C84BF53AF4B74F9A750B /* Preferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0D0794010C33C77A674FFB7 /* Preferences.swift */; };
 		CDC22BDE1681545B9080B111 /* t_wan4.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 052F2F46D2491C743932293C /* t_wan4.jpg */; };
 		CE4B2F8D3666335A8A85C2F3 /* room_furn.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 12C28C096F3E893DA432068C /* room_furn.jpg */; };
 		CE9C880AF055D9E3EA3380E3 /* t_tong7_n.png in Resources */ = {isa = PBXBuildFile; fileRef = 418B42C05EB5A86053EBF1E5 /* t_tong7_n.png */; };
@@ -108,15 +146,28 @@
 		D40D4F9B0AA426767D073FCA /* t_tiao9_n.png in Resources */ = {isa = PBXBuildFile; fileRef = 7773307FA518C37D09500377 /* t_tiao9_n.png */; };
 		D493CF12EDAA155D2DC7AD33 /* t_tiao8.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 32281BC36C6789FA503D2AF8 /* t_tiao8.jpg */; };
 		D51234477FDF68C352CAAE7E /* t_tiao4_n.png in Resources */ = {isa = PBXBuildFile; fileRef = 04D0821D8F084536D605E094 /* t_tiao4_n.png */; };
+		D76F4F8B8E3A4E89AFBEB43C /* w_hongzhong112.png in Resources */ = {isa = PBXBuildFile; fileRef = 2C9338DAA480D64B054E96C6 /* w_hongzhong112.png */; };
 		DB0F70539EE3D7E7360DCFE6 /* t_dragon1.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 7AB034E4FB43AD8AACDCDDC0 /* t_dragon1.jpg */; };
 		E040C179DDC06161513B96E6 /* t_wind1_n.png in Resources */ = {isa = PBXBuildFile; fileRef = EF06647DC86D1CD8DB0BE014 /* t_wind1_n.png */; };
 		E1CE8D94D89CCDE3992718C9 /* t_wind4.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 79D1D319924BE0A0ABB0AE73 /* t_wind4.jpg */; };
+		E1F2D3715B38B3C87D768740 /* w_taiwan16.png in Resources */ = {isa = PBXBuildFile; fileRef = 0E0BF8E2FACC45FA69A048B1 /* w_taiwan16.png */; };
 		E57BE6F74F2EC33D7D709CBA /* t_wan7_n.png in Resources */ = {isa = PBXBuildFile; fileRef = F101F01C278ED4CA57D03215 /* t_wan7_n.png */; };
+		E5B076F8008DE8FD322BD9F7 /* t_menu_sit.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 35C2783EC49650A9012452DB /* t_menu_sit.jpg */; };
 		E7DFEFC8D913A04C42CEA3EC /* t_flower7_n.png in Resources */ = {isa = PBXBuildFile; fileRef = BE11DC11DE0E69542B6EE9A0 /* t_flower7_n.png */; };
 		E8CFB0F1A61F2868550216BC /* t_tiao5_n.png in Resources */ = {isa = PBXBuildFile; fileRef = 2CCBCCF524DF1146B15A4487 /* t_tiao5_n.png */; };
 		EB6CE3F9885EE71A86D069A9 /* GameController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8CFB86CC138E05D82A7EC8BD /* GameController.swift */; };
+		F01186320A9CF34BB4C361FA /* w_guangdong100.png in Resources */ = {isa = PBXBuildFile; fileRef = 26701EAC54DE11BAFD6134D8 /* w_guangdong100.png */; };
 		F1A6DD341E3703052E49F893 /* t_tong6_n.png in Resources */ = {isa = PBXBuildFile; fileRef = 896803F92259A117F4C9E30D /* t_tong6_n.png */; };
+		F231364EC5136E0B69BC4D28 /* t_title_ma_n.png in Resources */ = {isa = PBXBuildFile; fileRef = 9BCC7C98237BD87A54154943 /* t_title_ma_n.png */; };
 		F262A08A3B640927454E5A17 /* t_flower1_n.png in Resources */ = {isa = PBXBuildFile; fileRef = E3348FBE569672D4310C80C9 /* t_flower1_n.png */; };
+		F33983694CEFD92BC65D5C2D /* t_menu_sit_n.png in Resources */ = {isa = PBXBuildFile; fileRef = 90BE24A9949CF01E7A585832 /* t_menu_sit_n.png */; };
+		F45CF72EBDD627448ED7B0C8 /* t_title_jiang_n.png in Resources */ = {isa = PBXBuildFile; fileRef = D129743F9E9FF2968CBC8A11 /* t_title_jiang_n.png */; };
+		F6AEA53F21071263A3FF93E4 /* t_menu_record_n.png in Resources */ = {isa = PBXBuildFile; fileRef = 536ED7D503A4E66E1A1E2FF8 /* t_menu_record_n.png */; };
+		F8CC91A8E8EF3F2D8CB37A31 /* Panels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B40E1CEE9651F03627ECEC /* Panels.swift */; };
+		F962ADCAFED168A2C173C54F /* t_title_kong_n.png in Resources */ = {isa = PBXBuildFile; fileRef = 67E9E29EB1315DCCD5E660E8 /* t_title_kong_n.png */; };
+		FADEF61D0BBEF3582246AAED /* t_menu_online_n.png in Resources */ = {isa = PBXBuildFile; fileRef = CF797D1A0CBC2DD35D45F041 /* t_menu_online_n.png */; };
+		FB2F3D455F284180122206C7 /* t_title_pin.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 829D69B05E238DA1B2EA9E1A /* t_title_pin.jpg */; };
+		FBD7A14BBE6A353D16969596 /* t_title_pin_n.png in Resources */ = {isa = PBXBuildFile; fileRef = 625D48EDDCD05EDAFA4D7357 /* t_title_pin_n.png */; };
 		FC8FA624D24A78AE67D108C2 /* t_tiao6_n.png in Resources */ = {isa = PBXBuildFile; fileRef = 7BA79FC492BA918CFFD07555 /* t_tiao6_n.png */; };
 		FE4C269A5919AD5F810C18BC /* t_wan6_n.png in Resources */ = {isa = PBXBuildFile; fileRef = 4F0C1FB8A0B4A71D129E2FFB /* t_wan6_n.png */; };
 		FFC25729A226500248F695A1 /* t_tong8_n.png in Resources */ = {isa = PBXBuildFile; fileRef = 55A44E7E6A0C4FFD5E43A23B /* t_tong8_n.png */; };
@@ -124,11 +175,14 @@
 
 /* Begin PBXFileReference section */
 		01430CB229E527AD7ECD8C45 /* t_tiao1.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = t_tiao1.jpg; sourceTree = "<group>"; };
+		01632697593DF0CF6F98EAE7 /* w_rules.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = w_rules.png; sourceTree = "<group>"; };
 		04D0821D8F084536D605E094 /* t_tiao4_n.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = t_tiao4_n.png; sourceTree = "<group>"; };
 		051E07968C61A11F2AA18DBC /* t_wind2.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = t_wind2.jpg; sourceTree = "<group>"; };
 		052F2F46D2491C743932293C /* t_wan4.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = t_wan4.jpg; sourceTree = "<group>"; };
 		0ABD93C69A4750BD4158BCDC /* t_dragon2_n.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = t_dragon2_n.png; sourceTree = "<group>"; };
 		0C98F53BF77A348F686FB3FB /* Character.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Character.swift; sourceTree = "<group>"; };
+		0E0BF8E2FACC45FA69A048B1 /* w_taiwan16.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = w_taiwan16.png; sourceTree = "<group>"; };
+		0EB4BFC522CE81F6B93266A7 /* w_maker.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = w_maker.png; sourceTree = "<group>"; };
 		1068D45E3D8EFFCBB67DEAA0 /* SoundEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SoundEngine.swift; sourceTree = "<group>"; };
 		12C28C096F3E893DA432068C /* room_furn.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = room_furn.jpg; sourceTree = "<group>"; };
 		1345D3BDF13CA4DCDE8E86C6 /* room_props.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = room_props.jpg; sourceTree = "<group>"; };
@@ -139,23 +193,32 @@
 		1AA5EA332F19C8C2CC0B13AD /* t_wan6.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = t_wan6.jpg; sourceTree = "<group>"; };
 		1B3B3176D59F3C5E3ED311AD /* table.usdc */ = {isa = PBXFileReference; path = table.usdc; sourceTree = "<group>"; };
 		1C5AF69EBBA8E1258A24C951 /* t_tiao2_n.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = t_tiao2_n.png; sourceTree = "<group>"; };
+		1D793BD62685BD0D78C7AC40 /* w_draw.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = w_draw.png; sourceTree = "<group>"; };
 		1FAA007BA9934711D206E555 /* t_wind3_n.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = t_wind3_n.png; sourceTree = "<group>"; };
+		1FAA2C0BF672631B7DF4F6FB /* t_title_ke_n.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = t_title_ke_n.png; sourceTree = "<group>"; };
 		211B8154546064BE4BE75DA6 /* t_wan8.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = t_wan8.jpg; sourceTree = "<group>"; };
+		21DF4F3B5743AF7DB4F1359A /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		24D53E8AAF3E93CBA59311A1 /* RoomBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoomBuilder.swift; sourceTree = "<group>"; };
 		25515C802C34AF82EDB2E624 /* t_tong3_n.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = t_tong3_n.png; sourceTree = "<group>"; };
 		26169015967823EEFE36B4FF /* t_tong8.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = t_tong8.jpg; sourceTree = "<group>"; };
+		26701EAC54DE11BAFD6134D8 /* w_guangdong100.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = w_guangdong100.png; sourceTree = "<group>"; };
 		2A5644A775083A5838FE62F7 /* t_tiao5.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = t_tiao5.jpg; sourceTree = "<group>"; };
+		2C9338DAA480D64B054E96C6 /* w_hongzhong112.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = w_hongzhong112.png; sourceTree = "<group>"; };
 		2CB1AE63C94DA54459932628 /* t_flower5.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = t_flower5.jpg; sourceTree = "<group>"; };
 		2CCBCCF524DF1146B15A4487 /* t_tiao5_n.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = t_tiao5_n.png; sourceTree = "<group>"; };
+		2F10625016CFC186F105FECF /* w_online.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = w_online.png; sourceTree = "<group>"; };
+		30FAB746F3AB5915A499F089 /* w_app.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = w_app.png; sourceTree = "<group>"; };
 		32281BC36C6789FA503D2AF8 /* t_tiao8.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = t_tiao8.jpg; sourceTree = "<group>"; };
 		32CC4C752F32FF18CBF42758 /* t_wan9_n.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = t_wan9_n.png; sourceTree = "<group>"; };
 		33ACA91E0EF04E5FA7C34226 /* t_dragon2.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = t_dragon2.jpg; sourceTree = "<group>"; };
+		35C2783EC49650A9012452DB /* t_menu_sit.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = t_menu_sit.jpg; sourceTree = "<group>"; };
 		37A5FF65CE1958C391D9BD4F /* t_tong1_n.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = t_tong1_n.png; sourceTree = "<group>"; };
 		37BEA8604BC6CB80CEE40CF8 /* t_wind1.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = t_wind1.jpg; sourceTree = "<group>"; };
 		39A8EEAB956B858699142D73 /* t_wan2_n.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = t_wan2_n.png; sourceTree = "<group>"; };
 		3AD223F7DE312DD3CF5D3803 /* t_tong9.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = t_tong9.jpg; sourceTree = "<group>"; };
 		3B98312ABCDDD5206E889F98 /* t_flower5_n.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = t_flower5_n.png; sourceTree = "<group>"; };
 		3C2A86520DC62BC74CB38F2C /* t_tiao2.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = t_tiao2.jpg; sourceTree = "<group>"; };
+		40CE21FAB6E4C03E02A9D9F9 /* w_hongKongOldStyle.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = w_hongKongOldStyle.png; sourceTree = "<group>"; };
 		418B42C05EB5A86053EBF1E5 /* t_tong7_n.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = t_tong7_n.png; sourceTree = "<group>"; };
 		455F95871BB640B08AA59539 /* t_wan3_n.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = t_wan3_n.png; sourceTree = "<group>"; };
 		45E43FA98396BD30F2B21866 /* t_flower7.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = t_flower7.jpg; sourceTree = "<group>"; };
@@ -163,32 +226,50 @@
 		49454DB83204A1A5076DBC8E /* t_wan5_n.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = t_wan5_n.png; sourceTree = "<group>"; };
 		49FFF8702CBF117FC7E95331 /* Animator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Animator.swift; sourceTree = "<group>"; };
 		4C43944703EA453496155823 /* t_tiao7.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = t_tiao7.jpg; sourceTree = "<group>"; };
+		4CF7CE5936B21582DA97D467 /* w_lobby.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = w_lobby.png; sourceTree = "<group>"; };
 		4F0C1FB8A0B4A71D129E2FFB /* t_wan6_n.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = t_wan6_n.png; sourceTree = "<group>"; };
 		518B4F8F407C6A7172049E38 /* t_tong5.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = t_tong5.jpg; sourceTree = "<group>"; };
+		521786A28F2D7017BEFC9B84 /* w_friends.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = w_friends.png; sourceTree = "<group>"; };
 		52383AADA7F1D0DC06FCA41C /* t_wan1.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = t_wan1.jpg; sourceTree = "<group>"; };
+		53409C46ACFA90F6ADE535AD /* w_guangdongTuidao136.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = w_guangdongTuidao136.png; sourceTree = "<group>"; };
+		536ED7D503A4E66E1A1E2FF8 /* t_menu_record_n.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = t_menu_record_n.png; sourceTree = "<group>"; };
 		55A44E7E6A0C4FFD5E43A23B /* t_tong8_n.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = t_tong8_n.png; sourceTree = "<group>"; };
 		5B63E247AA284F14C23E2D47 /* room_shell.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = room_shell.jpg; sourceTree = "<group>"; };
+		5D03C5836E541E8C986048EB /* t_menu_rules_n.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = t_menu_rules_n.png; sourceTree = "<group>"; };
 		5DCA1541855411A7E70832F4 /* t_wind3.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = t_wind3.jpg; sourceTree = "<group>"; };
 		5EEE043794D0C4FFBC614D07 /* TableScene.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TableScene.swift; sourceTree = "<group>"; };
+		61BA963034F9C702448A3424 /* t_title_chu.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = t_title_chu.jpg; sourceTree = "<group>"; };
+		625D48EDDCD05EDAFA4D7357 /* t_title_pin_n.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = t_title_pin_n.png; sourceTree = "<group>"; };
 		6721750B596CA3472C95F25D /* t_dragon1_n.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = t_dragon1_n.png; sourceTree = "<group>"; };
+		67E9E29EB1315DCCD5E660E8 /* t_title_kong_n.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = t_title_kong_n.png; sourceTree = "<group>"; };
 		688073F57303D88FD2D6D974 /* t_tiao1_n.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = t_tiao1_n.png; sourceTree = "<group>"; };
 		68F4AE8C1A9B9B2DF642458E /* t_tong5_n.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = t_tong5_n.png; sourceTree = "<group>"; };
 		6B495690F242B2F7B4E16A7E /* t_flower4_n.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = t_flower4_n.png; sourceTree = "<group>"; };
+		6D2741D9EC49362A5200EB3A /* t_menu_play.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = t_menu_play.jpg; sourceTree = "<group>"; };
 		703A1108D47FB4BD3742A6E7 /* room_chairs.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = room_chairs.jpg; sourceTree = "<group>"; };
 		711D39BFB29AAEE203D2703C /* t_tong6.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = t_tong6.jpg; sourceTree = "<group>"; };
 		75C446CBA8AACCB08FC191E6 /* t_flower3.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = t_flower3.jpg; sourceTree = "<group>"; };
 		7773307FA518C37D09500377 /* t_tiao9_n.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = t_tiao9_n.png; sourceTree = "<group>"; };
+		781BBB54CCC0354910B31046 /* w_options.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = w_options.png; sourceTree = "<group>"; };
 		7966097275AC02A61C7C7E75 /* felt_n.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = felt_n.png; sourceTree = "<group>"; };
 		79D1D319924BE0A0ABB0AE73 /* t_wind4.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = t_wind4.jpg; sourceTree = "<group>"; };
 		7A7B72F1221F84495AD8D623 /* t_wan5.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = t_wan5.jpg; sourceTree = "<group>"; };
 		7AB034E4FB43AD8AACDCDDC0 /* t_dragon1.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = t_dragon1.jpg; sourceTree = "<group>"; };
 		7BA79FC492BA918CFFD07555 /* t_tiao6_n.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = t_tiao6_n.png; sourceTree = "<group>"; };
+		80E70C671978E1F3E24A61A6 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		81431A4836A51212B00C621C /* t_menu_settings.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = t_menu_settings.jpg; sourceTree = "<group>"; };
 		82851E1BA9413CBF78537C70 /* t_tong4.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = t_tong4.jpg; sourceTree = "<group>"; };
+		829D69B05E238DA1B2EA9E1A /* t_title_pin.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = t_title_pin.jpg; sourceTree = "<group>"; };
+		89132388036627B744FF2B82 /* Lobby.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Lobby.swift; sourceTree = "<group>"; };
 		896803F92259A117F4C9E30D /* t_tong6_n.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = t_tong6_n.png; sourceTree = "<group>"; };
 		8CFB86CC138E05D82A7EC8BD /* GameController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameController.swift; sourceTree = "<group>"; };
 		8FC1766C17967857B20005CF /* room_env.hdr */ = {isa = PBXFileReference; path = room_env.hdr; sourceTree = "<group>"; };
+		90BE24A9949CF01E7A585832 /* t_menu_sit_n.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = t_menu_sit_n.png; sourceTree = "<group>"; };
+		9162ADBBD5DC7A9FCF8E97A3 /* t_menu_friends.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = t_menu_friends.jpg; sourceTree = "<group>"; };
 		91BABD5F703C52E35060153A /* RealCharacter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RealCharacter.swift; sourceTree = "<group>"; };
+		951400CB67F55F46B58CB151 /* t_menu_record.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = t_menu_record.jpg; sourceTree = "<group>"; };
 		9B618D8F37031DD042BB50DF /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		9BCC7C98237BD87A54154943 /* t_title_ma_n.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = t_title_ma_n.png; sourceTree = "<group>"; };
 		9D27159E096510B793A2E470 /* t_flower8.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = t_flower8.jpg; sourceTree = "<group>"; };
 		9D396639EB1ACC0E984F6055 /* t_tiao3_n.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = t_tiao3_n.png; sourceTree = "<group>"; };
 		9E9800D9749D8CC3D201F0B6 /* TileFaceRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TileFaceRenderer.swift; sourceTree = "<group>"; };
@@ -196,44 +277,66 @@
 		9FDAEBD3888360E6FA913520 /* t_wan3.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = t_wan3.jpg; sourceTree = "<group>"; };
 		A0AE812CD9EA1D512AADE3D1 /* t_dragon3.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = t_dragon3.jpg; sourceTree = "<group>"; };
 		A0E879FBC49C676D1F6BF359 /* t_wan9.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = t_wan9.jpg; sourceTree = "<group>"; };
+		A1B40E1CEE9651F03627ECEC /* Panels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels.swift; sourceTree = "<group>"; };
 		A4591AAB5444CCFCBE5CD530 /* KongKeMahjong.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = KongKeMahjong.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A7BB461981BBBB5775D25E54 /* t_wan2.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = t_wan2.jpg; sourceTree = "<group>"; };
 		A7F03397AEB3F5EF8048FCDD /* t_tong1.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = t_tong1.jpg; sourceTree = "<group>"; };
 		A8A4BC432806B979D95678E1 /* t_flower1.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = t_flower1.jpg; sourceTree = "<group>"; };
+		ABF69270C5932629A600967B /* SplashView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SplashView.swift; sourceTree = "<group>"; };
+		ACEDCA158086AB0947EEF5FA /* t_menu_settings_n.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = t_menu_settings_n.png; sourceTree = "<group>"; };
 		AF74BEA71545F4A92EB7C09C /* t_wan4_n.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = t_wan4_n.png; sourceTree = "<group>"; };
+		B0D0794010C33C77A674FFB7 /* Preferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Preferences.swift; sourceTree = "<group>"; };
 		B17BFC07142667791D35543E /* t_dragon3_n.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = t_dragon3_n.png; sourceTree = "<group>"; };
 		B2344CF9443A91B09A53AC3D /* t_tiao3.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = t_tiao3.jpg; sourceTree = "<group>"; };
 		B25212A8F9BA1AD41C1C19BA /* t_wind2_n.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = t_wind2_n.png; sourceTree = "<group>"; };
+		B55810E83830B670A76E031D /* t_title_kong.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = t_title_kong.jpg; sourceTree = "<group>"; };
 		B77622750A514EBB6AE10460 /* t_tong2.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = t_tong2.jpg; sourceTree = "<group>"; };
 		B812E44C8A755974A39EB784 /* t_wan1_n.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = t_wan1_n.png; sourceTree = "<group>"; };
+		B9E3E5862C70E04D1645D892 /* t_menu_play_n.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = t_menu_play_n.png; sourceTree = "<group>"; };
 		BE11DC11DE0E69542B6EE9A0 /* t_flower7_n.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = t_flower7_n.png; sourceTree = "<group>"; };
+		BE78433B21DBB53B9A3BBA4B /* t_menu_online.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = t_menu_online.jpg; sourceTree = "<group>"; };
 		C0DE98AA151AA6767C188B8B /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
 		C224714689C9E18E39799047 /* TileFactory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TileFactory.swift; sourceTree = "<group>"; };
 		C5096B6F6589826BA72F1997 /* t_tong4_n.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = t_tong4_n.png; sourceTree = "<group>"; };
+		C6639F0998B1B938FDA49F7D /* w_sichuanBloodBattle.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = w_sichuanBloodBattle.png; sourceTree = "<group>"; };
+		CA208B0C9FC6A631B331890F /* t_menu_rules.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = t_menu_rules.jpg; sourceTree = "<group>"; };
 		CB266D7D175CEE97F71FBC79 /* t_flower8_n.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = t_flower8_n.png; sourceTree = "<group>"; };
+		CB7523F7F247DFB85569ADD0 /* t_title_ma.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = t_title_ma.jpg; sourceTree = "<group>"; };
 		CE13F8DFFB30F80AC1739272 /* felt.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = felt.jpg; sourceTree = "<group>"; };
+		CE5AAD6E51EADBB8E882504E /* t_title_chu_n.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = t_title_chu_n.png; sourceTree = "<group>"; };
+		CF797D1A0CBC2DD35D45F041 /* t_menu_online_n.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = t_menu_online_n.png; sourceTree = "<group>"; };
+		CF8F7E4983473C9C47B1AD0D /* t_menu_friends_n.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = t_menu_friends_n.png; sourceTree = "<group>"; };
 		D0438417006568518B751206 /* t_flower6_n.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = t_flower6_n.png; sourceTree = "<group>"; };
 		D077B9B081E9127818E3C66F /* t_flower6.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = t_flower6.jpg; sourceTree = "<group>"; };
+		D129743F9E9FF2968CBC8A11 /* t_title_jiang_n.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = t_title_jiang_n.png; sourceTree = "<group>"; };
 		D312F80BABCED5BE93CEF99D /* t_tong3.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = t_tong3.jpg; sourceTree = "<group>"; };
 		D5F1CFF2CDF6857021F24BE1 /* KongKeMahjongApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KongKeMahjongApp.swift; sourceTree = "<group>"; };
 		D622F84BA15E7B70103DA649 /* GameView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameView.swift; sourceTree = "<group>"; };
 		D64881494891AC0CD7CF34AE /* SettlementView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettlementView.swift; sourceTree = "<group>"; };
+		D7D19F8C6479B76BF6795930 /* t_title_jiang.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = t_title_jiang.jpg; sourceTree = "<group>"; };
 		DACB09B47BCB8042D15885DC /* t_wind4_n.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = t_wind4_n.png; sourceTree = "<group>"; };
+		DBC0908A0581966017C495E0 /* w_cantoneseJiPing.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = w_cantoneseJiPing.png; sourceTree = "<group>"; };
 		DC80B70F5E7DB866D07319BD /* t_wan7.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = t_wan7.jpg; sourceTree = "<group>"; };
-		DEAFE6D69F2246E99C718CD7 /* MenuView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuView.swift; sourceTree = "<group>"; };
+		DE1BCE7ECEC5154408CC2CCC /* t_title_ke.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = t_title_ke.jpg; sourceTree = "<group>"; };
+		DE24EC0DF596A522601FEC8E /* w_guobiao.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = w_guobiao.png; sourceTree = "<group>"; };
+		E2036D7CED5677DBFCB0DF15 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		E3348FBE569672D4310C80C9 /* t_flower1_n.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = t_flower1_n.png; sourceTree = "<group>"; };
 		E37F5F3513ADBB91C47AE7CD /* Choreography.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Choreography.swift; sourceTree = "<group>"; };
 		E52790065D369F9260A33FF1 /* t_flower2_n.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = t_flower2_n.png; sourceTree = "<group>"; };
+		E5AC946526EA4BBB4CB6E615 /* w_settle.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = w_settle.png; sourceTree = "<group>"; };
 		E5DC3372077AFA2967CEAA03 /* room_floor.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = room_floor.jpg; sourceTree = "<group>"; };
 		E6D6FF8204B768F5A64005E7 /* t_tiao8_n.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = t_tiao8_n.png; sourceTree = "<group>"; };
 		E780DCE40C3F68AE97FE09B0 /* t_tong7.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = t_tong7.jpg; sourceTree = "<group>"; };
 		E81AF5C120A7FEB55A56F7A6 /* t_tong2_n.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = t_tong2_n.png; sourceTree = "<group>"; };
+		E96E6E8DCD96F44DA7201C32 /* w_record.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = w_record.png; sourceTree = "<group>"; };
 		EBC34A925E329DB803C99FA8 /* t_tong9_n.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = t_tong9_n.png; sourceTree = "<group>"; };
 		EE3B7A4884C6FE5C792A6C27 /* t_flower2.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = t_flower2.jpg; sourceTree = "<group>"; };
 		EEB21983E61AA887583C9256 /* t_flower4.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = t_flower4.jpg; sourceTree = "<group>"; };
+		EEF98E97120A1725EB21809D /* w_settings.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = w_settings.png; sourceTree = "<group>"; };
 		EF06647DC86D1CD8DB0BE014 /* t_wind1_n.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = t_wind1_n.png; sourceTree = "<group>"; };
 		F0BB39420E935D079B036FB3 /* Characters */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Characters; path = MahjongApp/Characters; sourceTree = SOURCE_ROOT; };
 		F101F01C278ED4CA57D03215 /* t_wan7_n.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = t_wan7_n.png; sourceTree = "<group>"; };
+		F149E921BDB09C7F5E3C40B4 /* w_motto.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = w_motto.png; sourceTree = "<group>"; };
 		F293A5BFA94EDB76B1F83039 /* ProceduralTextures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProceduralTextures.swift; sourceTree = "<group>"; };
 		F71B860F99FADC48BF0D64DC /* t_wan8_n.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = t_wan8_n.png; sourceTree = "<group>"; };
 		F75C01760946A7BABEC49894 /* t_flower3_n.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = t_flower3_n.png; sourceTree = "<group>"; };
@@ -264,8 +367,11 @@
 			children = (
 				D622F84BA15E7B70103DA649 /* GameView.swift */,
 				C0DE98AA151AA6767C188B8B /* HomeView.swift */,
-				DEAFE6D69F2246E99C718CD7 /* MenuView.swift */,
+				A1B40E1CEE9651F03627ECEC /* Panels.swift */,
+				E2036D7CED5677DBFCB0DF15 /* SettingsView.swift */,
 				D64881494891AC0CD7CF34AE /* SettlementView.swift */,
+				ABF69270C5932629A600967B /* SplashView.swift */,
+				21DF4F3B5743AF7DB4F1359A /* Theme.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -276,6 +382,7 @@
 				49FFF8702CBF117FC7E95331 /* Animator.swift */,
 				0C98F53BF77A348F686FB3FB /* Character.swift */,
 				E37F5F3513ADBB91C47AE7CD /* Choreography.swift */,
+				89132388036627B744FF2B82 /* Lobby.swift */,
 				F293A5BFA94EDB76B1F83039 /* ProceduralTextures.swift */,
 				91BABD5F703C52E35060153A /* RealCharacter.swift */,
 				24D53E8AAF3E93CBA59311A1 /* RoomBuilder.swift */,
@@ -284,6 +391,33 @@
 				C224714689C9E18E39799047 /* TileFactory.swift */,
 			);
 			path = Scene;
+			sourceTree = "<group>";
+		};
+		7DC12655EDD9AB4988141D2E /* UI */ = {
+			isa = PBXGroup;
+			children = (
+				30FAB746F3AB5915A499F089 /* w_app.png */,
+				DBC0908A0581966017C495E0 /* w_cantoneseJiPing.png */,
+				1D793BD62685BD0D78C7AC40 /* w_draw.png */,
+				521786A28F2D7017BEFC9B84 /* w_friends.png */,
+				26701EAC54DE11BAFD6134D8 /* w_guangdong100.png */,
+				53409C46ACFA90F6ADE535AD /* w_guangdongTuidao136.png */,
+				DE24EC0DF596A522601FEC8E /* w_guobiao.png */,
+				40CE21FAB6E4C03E02A9D9F9 /* w_hongKongOldStyle.png */,
+				2C9338DAA480D64B054E96C6 /* w_hongzhong112.png */,
+				4CF7CE5936B21582DA97D467 /* w_lobby.png */,
+				0EB4BFC522CE81F6B93266A7 /* w_maker.png */,
+				F149E921BDB09C7F5E3C40B4 /* w_motto.png */,
+				2F10625016CFC186F105FECF /* w_online.png */,
+				781BBB54CCC0354910B31046 /* w_options.png */,
+				E96E6E8DCD96F44DA7201C32 /* w_record.png */,
+				01632697593DF0CF6F98EAE7 /* w_rules.png */,
+				EEF98E97120A1725EB21809D /* w_settings.png */,
+				E5AC946526EA4BBB4CB6E615 /* w_settle.png */,
+				C6639F0998B1B938FDA49F7D /* w_sichuanBloodBattle.png */,
+				0E0BF8E2FACC45FA69A048B1 /* w_taiwan16.png */,
+			);
+			path = UI;
 			sourceTree = "<group>";
 		};
 		827C2B4ECB79F01076BE5BD2 /* Packages */ = {
@@ -307,6 +441,7 @@
 			isa = PBXGroup;
 			children = (
 				8CFB86CC138E05D82A7EC8BD /* GameController.swift */,
+				B0D0794010C33C77A674FFB7 /* Preferences.swift */,
 			);
 			path = Game;
 			sourceTree = "<group>";
@@ -314,6 +449,7 @@
 		BC3F8D35E8DE3EC784B9544D /* App */ = {
 			isa = PBXGroup;
 			children = (
+				80E70C671978E1F3E24A61A6 /* Info.plist */,
 				D5F1CFF2CDF6857021F24BE1 /* KongKeMahjongApp.swift */,
 			);
 			path = App;
@@ -344,6 +480,20 @@
 				45E43FA98396BD30F2B21866 /* t_flower7.jpg */,
 				CB266D7D175CEE97F71FBC79 /* t_flower8_n.png */,
 				9D27159E096510B793A2E470 /* t_flower8.jpg */,
+				CF8F7E4983473C9C47B1AD0D /* t_menu_friends_n.png */,
+				9162ADBBD5DC7A9FCF8E97A3 /* t_menu_friends.jpg */,
+				CF797D1A0CBC2DD35D45F041 /* t_menu_online_n.png */,
+				BE78433B21DBB53B9A3BBA4B /* t_menu_online.jpg */,
+				B9E3E5862C70E04D1645D892 /* t_menu_play_n.png */,
+				6D2741D9EC49362A5200EB3A /* t_menu_play.jpg */,
+				536ED7D503A4E66E1A1E2FF8 /* t_menu_record_n.png */,
+				951400CB67F55F46B58CB151 /* t_menu_record.jpg */,
+				5D03C5836E541E8C986048EB /* t_menu_rules_n.png */,
+				CA208B0C9FC6A631B331890F /* t_menu_rules.jpg */,
+				ACEDCA158086AB0947EEF5FA /* t_menu_settings_n.png */,
+				81431A4836A51212B00C621C /* t_menu_settings.jpg */,
+				90BE24A9949CF01E7A585832 /* t_menu_sit_n.png */,
+				35C2783EC49650A9012452DB /* t_menu_sit.jpg */,
 				688073F57303D88FD2D6D974 /* t_tiao1_n.png */,
 				01430CB229E527AD7ECD8C45 /* t_tiao1.jpg */,
 				1C5AF69EBBA8E1258A24C951 /* t_tiao2_n.png */,
@@ -362,6 +512,18 @@
 				32281BC36C6789FA503D2AF8 /* t_tiao8.jpg */,
 				7773307FA518C37D09500377 /* t_tiao9_n.png */,
 				1948F77CA30302D142AE92BA /* t_tiao9.jpg */,
+				CE5AAD6E51EADBB8E882504E /* t_title_chu_n.png */,
+				61BA963034F9C702448A3424 /* t_title_chu.jpg */,
+				D129743F9E9FF2968CBC8A11 /* t_title_jiang_n.png */,
+				D7D19F8C6479B76BF6795930 /* t_title_jiang.jpg */,
+				1FAA2C0BF672631B7DF4F6FB /* t_title_ke_n.png */,
+				DE1BCE7ECEC5154408CC2CCC /* t_title_ke.jpg */,
+				67E9E29EB1315DCCD5E660E8 /* t_title_kong_n.png */,
+				B55810E83830B670A76E031D /* t_title_kong.jpg */,
+				9BCC7C98237BD87A54154943 /* t_title_ma_n.png */,
+				CB7523F7F247DFB85569ADD0 /* t_title_ma.jpg */,
+				625D48EDDCD05EDAFA4D7357 /* t_title_pin_n.png */,
+				829D69B05E238DA1B2EA9E1A /* t_title_pin.jpg */,
 				37A5FF65CE1958C391D9BD4F /* t_tong1_n.png */,
 				A7F03397AEB3F5EF8048FCDD /* t_tong1.jpg */,
 				E81AF5C120A7FEB55A56F7A6 /* t_tong2_n.png */,
@@ -429,6 +591,7 @@
 				FF74CEE659DC8D0A60B9044A /* Room */,
 				1324CBE7C286552C275FA8E6 /* Scene */,
 				C5C6DFFE50C62789C75E70A6 /* Tiles */,
+				7DC12655EDD9AB4988141D2E /* UI */,
 				0D16ADC088FFB553C9269D69 /* Views */,
 			);
 			path = MahjongApp;
@@ -549,6 +712,20 @@
 				E7DFEFC8D913A04C42CEA3EC /* t_flower7_n.png in Resources */,
 				BC3CB8CF95EEA65C3F198312 /* t_flower8.jpg in Resources */,
 				C91FF991F28F93DBB5DDCC1C /* t_flower8_n.png in Resources */,
+				195A0B476E0231F7A1594271 /* t_menu_friends.jpg in Resources */,
+				62DC921D86E50B42E1B44A0A /* t_menu_friends_n.png in Resources */,
+				825CD5D35B9610BE56C2A1B8 /* t_menu_online.jpg in Resources */,
+				FADEF61D0BBEF3582246AAED /* t_menu_online_n.png in Resources */,
+				05E6D3423C6BB3693746BD41 /* t_menu_play.jpg in Resources */,
+				8708408FE1DF1CAF2B60932F /* t_menu_play_n.png in Resources */,
+				5602FB73E0CEEB8B50D54AD3 /* t_menu_record.jpg in Resources */,
+				F6AEA53F21071263A3FF93E4 /* t_menu_record_n.png in Resources */,
+				21615454185DD13B49D14A4F /* t_menu_rules.jpg in Resources */,
+				744DC47B624AEFDF989F2512 /* t_menu_rules_n.png in Resources */,
+				65595263DB516D9FD71D330D /* t_menu_settings.jpg in Resources */,
+				49C25F1B953ED10ACC5A2268 /* t_menu_settings_n.png in Resources */,
+				E5B076F8008DE8FD322BD9F7 /* t_menu_sit.jpg in Resources */,
+				F33983694CEFD92BC65D5C2D /* t_menu_sit_n.png in Resources */,
 				8C042866479F6D87E6528118 /* t_tiao1.jpg in Resources */,
 				0B1DC4E61E0D3DC8CA1599CE /* t_tiao1_n.png in Resources */,
 				798681777216DA597F826F1E /* t_tiao2.jpg in Resources */,
@@ -567,6 +744,18 @@
 				03B7F6B491848BEDAA17CDBC /* t_tiao8_n.png in Resources */,
 				AFAE2FDA9E789E63A974E379 /* t_tiao9.jpg in Resources */,
 				D40D4F9B0AA426767D073FCA /* t_tiao9_n.png in Resources */,
+				A41B2C7CC646FDA72A5AE0E2 /* t_title_chu.jpg in Resources */,
+				705326203CE1792E369BBB64 /* t_title_chu_n.png in Resources */,
+				20F0C16D11CA16875EC81133 /* t_title_jiang.jpg in Resources */,
+				F45CF72EBDD627448ED7B0C8 /* t_title_jiang_n.png in Resources */,
+				1C771ADFA5EE0CDE9E538C9F /* t_title_ke.jpg in Resources */,
+				9872B17E09124BB2310F2C93 /* t_title_ke_n.png in Resources */,
+				25C5A2C8793D34F570BBE95D /* t_title_kong.jpg in Resources */,
+				F962ADCAFED168A2C173C54F /* t_title_kong_n.png in Resources */,
+				812A0E6C566C660405A9E6DC /* t_title_ma.jpg in Resources */,
+				F231364EC5136E0B69BC4D28 /* t_title_ma_n.png in Resources */,
+				FB2F3D455F284180122206C7 /* t_title_pin.jpg in Resources */,
+				FBD7A14BBE6A353D16969596 /* t_title_pin_n.png in Resources */,
 				6DAFA1ED1497891F89792D36 /* t_tong1.jpg in Resources */,
 				67C0B3B965352E01CBDE193B /* t_tong1_n.png in Resources */,
 				248955113CF882B4B34A7940 /* t_tong2.jpg in Resources */,
@@ -612,6 +801,26 @@
 				E1CE8D94D89CCDE3992718C9 /* t_wind4.jpg in Resources */,
 				34C4AA383ED2F199AD6F37AA /* t_wind4_n.png in Resources */,
 				0C07273236CA4BDFAF7182CF /* table.usdc in Resources */,
+				3FB58430176B3FBFA3334E73 /* w_app.png in Resources */,
+				6E31875B8799311014410653 /* w_cantoneseJiPing.png in Resources */,
+				6840D68B54C97188FC66A9AE /* w_draw.png in Resources */,
+				9037A515C81E05D390E88E97 /* w_friends.png in Resources */,
+				F01186320A9CF34BB4C361FA /* w_guangdong100.png in Resources */,
+				65A7D5222306F528D9534F98 /* w_guangdongTuidao136.png in Resources */,
+				B6DE2E3A44617BD60A242F2F /* w_guobiao.png in Resources */,
+				24506FB11AC781F9F172D2E8 /* w_hongKongOldStyle.png in Resources */,
+				D76F4F8B8E3A4E89AFBEB43C /* w_hongzhong112.png in Resources */,
+				BCA1C094EB0E953DEBCA97FF /* w_lobby.png in Resources */,
+				0D001D2957B8F4EE97C7D821 /* w_maker.png in Resources */,
+				67C8EB875B590C066BDEAF86 /* w_motto.png in Resources */,
+				C0109143CAC90CE6AFECDEDE /* w_online.png in Resources */,
+				00588DB8FAD48BC5B711AD64 /* w_options.png in Resources */,
+				40F74F3FE2EEDF14430B8C08 /* w_record.png in Resources */,
+				93E88699ADB7D0A7A08EC990 /* w_rules.png in Resources */,
+				A18D7E0715F1A6BE1563AC5A /* w_settings.png in Resources */,
+				2D1297EA3633DCD11947CB00 /* w_settle.png in Resources */,
+				BFE184EFBA53981A1F5417F8 /* w_sichuanBloodBattle.png in Resources */,
+				E1F2D3715B38B3C87D768740 /* w_taiwan16.png in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -629,13 +838,18 @@
 				164FDA7660A8B1F4E448BA9B /* GameView.swift in Sources */,
 				C283FE7FBFE324D6B43D7241 /* HomeView.swift in Sources */,
 				CADDE8FBF22B09A10EACFEA8 /* KongKeMahjongApp.swift in Sources */,
-				26DD7F9D6A32C4B956789CD5 /* MenuView.swift in Sources */,
+				C9046F56EF739C5B1EF5824C /* Lobby.swift in Sources */,
+				F8CC91A8E8EF3F2D8CB37A31 /* Panels.swift in Sources */,
+				CDA1C84BF53AF4B74F9A750B /* Preferences.swift in Sources */,
 				B234731D505357974AD11878 /* ProceduralTextures.swift in Sources */,
 				388B2298C10DE99DC0EAD3ED /* RealCharacter.swift in Sources */,
 				64CC527A11141F767D21BA59 /* RoomBuilder.swift in Sources */,
+				74419DA861A90FDFFC765574 /* SettingsView.swift in Sources */,
 				560822D79622B86E269D97E1 /* SettlementView.swift in Sources */,
 				93DDC54BF066E50F32226F6D /* SoundEngine.swift in Sources */,
+				4BF4BD2E648F84DD03BF4245 /* SplashView.swift in Sources */,
 				27494C407126EEAF07FD6C11 /* TableScene.swift in Sources */,
+				5131B34C71762B854B23BE14 /* Theme.swift in Sources */,
 				8EA81900D616790615A8C8F7 /* TileFaceRenderer.swift in Sources */,
 				A78296700551B0DE9E55C5F2 /* TileFactory.swift in Sources */,
 			);
@@ -772,15 +986,15 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = M7W4LJD8J7;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = MahjongApp/App/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "空壳麻将";
-				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UIStatusBarHidden = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.3;
+				MARKETING_VERSION = 0.4;
 				PRODUCT_BUNDLE_IDENTIFIER = com.kongke.mahjong;
 				PRODUCT_NAME = KongKeMahjong;
 				SDKROOT = iphoneos;
@@ -798,15 +1012,15 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = M7W4LJD8J7;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = MahjongApp/App/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "空壳麻将";
-				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UIStatusBarHidden = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.3;
+				MARKETING_VERSION = 0.4;
 				PRODUCT_BUNDLE_IDENTIFIER = com.kongke.mahjong;
 				PRODUCT_NAME = KongKeMahjong;
 				SDKROOT = iphoneos;

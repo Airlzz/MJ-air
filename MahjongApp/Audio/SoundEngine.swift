@@ -24,7 +24,8 @@ final class SoundEngine {
 
     var effectsVolume: Float = 0.9 { didSet { submix.outputVolume = effectsVolume } }
     var voiceEnabled = true
-    var ambientEnabled = true { didSet { ambientPlayer.volume = ambientEnabled ? 0.35 : 0 } }
+    var ambientVolume: Float = 0.35 { didSet { ambientPlayer.volume = ambientVolume } }
+    var voiceVolume: Float = 0.9
     /// 普通话 zh-CN，广东/港式玩法切到粤语 zh-HK。
     var voiceLanguage = "zh-CN"
     /// 每个座位的嗓音（音高）。
@@ -57,7 +58,7 @@ final class SoundEngine {
         do { try engine.start() } catch { print("音频启动失败: \(error)") }
         for p in pool { p.play() }
         if let amb = makeAmbient() {
-            ambientPlayer.volume = 0.35
+            ambientPlayer.volume = ambientVolume
             ambientPlayer.scheduleBuffer(amb, at: nil, options: .loops)
             ambientPlayer.play()
         }
@@ -68,9 +69,10 @@ final class SoundEngine {
     func applySettings() {
         let d = UserDefaults.standard
         func flag(_ k: String) -> Bool { d.object(forKey: k) == nil ? true : d.bool(forKey: k) }
-        effectsVolume = flag("sfxOn") ? 0.9 : 0
+        effectsVolume = flag("sfxOn") ? d.float(forKey: "sfxVolume") : 0
+        voiceVolume = d.float(forKey: "voiceVolume")
         voiceEnabled = flag("voiceOn")
-        ambientEnabled = flag("ambientOn")
+        ambientVolume = flag("ambientOn") ? d.float(forKey: "ambientVolume") * 0.7 : 0
     }
 
     // MARK: 播放
@@ -93,7 +95,7 @@ final class SoundEngine {
         u.voice = AVSpeechSynthesisVoice(language: voiceLanguage) ?? AVSpeechSynthesisVoice(language: "zh-CN")
         u.rate = urgent ? 0.56 : 0.50
         u.pitchMultiplier = seatPitch[seat % 4]
-        u.volume = urgent ? 1.0 : 0.85
+        u.volume = (urgent ? 1.0 : 0.85) * voiceVolume
         let s = speakers[seat % 4]
         if urgent && s.isSpeaking { s.stopSpeaking(at: .immediate) }
         s.speak(u)

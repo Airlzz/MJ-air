@@ -1,176 +1,100 @@
 import SwiftUI
-import RealityKit
 import MahjongCore
 
-/// 主页面：背景是实时渲染的棋牌室，四位牌友已经坐好，镜头慢慢绕桌。
-struct HomeView: View {
-    var onStart: () -> Void
-
-    @State private var scene = TableScene()
-    @State private var ready = false
-    @State private var showSettings = false
-    @State private var showRules = false
-
-    private let gold = Color(red: 0.96, green: 0.78, blue: 0.42)
+/// 主页上面那层薄薄的信息。真正的菜单是桌上的牌（见 Scene/Lobby.swift）。
+struct HomeOverlay: View {
+    var onProfile: () -> Void
+    @AppStorage("nickname") private var nickname = "我"
+    private let record = PlayerRecord.shared
 
     var body: some View {
-        ZStack {
-            RealityView { content in
-                scene.setup(content: &content)
-            }
-            .ignoresSafeArea()
-            .task {
-                SoundEngine.shared.start()
-                await scene.buildRoom()
-                scene.startShowcase()
-                withAnimation(.easeOut(duration: 1.2)) { ready = true }
-            }
-
-            LinearGradient(colors: [.black.opacity(0.85), .black.opacity(0.35), .clear],
-                           startPoint: .leading, endPoint: .trailing)
-                .ignoresSafeArea()
-                .allowsHitTesting(false)
-
-            HStack {
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack(spacing: 14) {
-                        Image("Logo").resizable().scaledToFit().frame(height: 62)
-                            .shadow(color: .black.opacity(0.6), radius: 6, y: 3)
-                        Text("空壳麻将")
-                            .font(.system(size: 54, weight: .heavy, design: .serif))
-                            .foregroundStyle(LinearGradient(colors: [Color(red: 1, green: 0.88, blue: 0.55), Color(red: 0.86, green: 0.55, blue: 0.2)],
-                                                            startPoint: .top, endPoint: .bottom))
-                            .shadow(color: .black.opacity(0.6), radius: 8, y: 4)
-                    }
-                    Text("一张桌子 · 四个人 · 一壶茶")
-                        .font(.system(size: 16, weight: .medium, design: .serif))
-                        .foregroundStyle(.white.opacity(0.75))
-                    Spacer().frame(height: 10)
-                    menuButton("开始游戏", primary: true) { onStart() }
-                    menuButton("玩法说明") { showRules = true }
-                    menuButton("设置") { showSettings = true }
+        GeometryReader { geo in
+            ZStack {
+                LinearGradient(colors: [.black.opacity(0.42), .clear], startPoint: .top, endPoint: .init(x: 0.5, y: 0.3)).ignoresSafeArea().allowsHitTesting(false)
+                HStack(alignment: .top) {
+                    Button(action: onProfile) { plate }.buttonStyle(.plain).accessibilityLabel("\(Pref.nickname)，\(record.title)，打开设置")
                     Spacer()
-                    Text("v0.3 · 单机：你 + 3 位 AI 牌友")
-                        .font(.caption)
-                        .foregroundStyle(.white.opacity(0.4))
-                }
-                .padding(.leading, 56)
-                .padding(.vertical, 24)
-                Spacer()
-            }
-            .opacity(ready ? 1 : 0)
-
-            if !ready {
-                ZStack {
-                    Color.black.ignoresSafeArea()
-                    VStack(spacing: 12) {
-                        ProgressView().tint(gold)
-                        Text("正在开门营业…").font(.system(size: 15, design: .serif)).foregroundStyle(.white.opacity(0.7))
+                    HStack(spacing: 7) {
+                        Circle().fill(Paint.lamp).frame(width: 8, height: 8)
+                        Text(Pref.lastVariant.map { "三缺一，入座接着打\(RuleSet.preset($0).name)" } ?? "三缺一，就等你").font(.system(size: 14, weight: .bold))
                     }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 13).padding(.vertical, 8)
+                    .background(Capsule().fill(.black.opacity(0.42)))
                 }
-                .transition(.opacity)
+                .padding(.top, 14)
+                .frame(maxHeight: .infinity, alignment: .top)
+
+                NoGambling()
+                    .padding(.horizontal, 12).padding(.vertical, 4)
+                    .background(Capsule().fill(.black.opacity(0.5)))
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+                    .offset(y: geo.safeAreaInsets.bottom - 5)
+                    .allowsHitTesting(false)
             }
         }
-        .sheet(isPresented: $showSettings) { SettingsView() }
-        .sheet(isPresented: $showRules) { RulesGuideView() }
-        .onDisappear { scene.stopShowcase() }
     }
 
-    func menuButton(_ title: String, primary: Bool = false, action: @escaping () -> Void) -> some View {
-        Button(action: {
-            SoundEngine.shared.play(.button)
-            action()
-        }) {
-            Text(title)
-                .font(.system(size: 20, weight: .bold, design: .serif))
-                .foregroundStyle(primary ? .black : .white)
-                .frame(width: 220, height: 50)
-                .background(
-                    RoundedRectangle(cornerRadius: 12)
-                        .fill(primary ? AnyShapeStyle(LinearGradient(colors: [Color(red: 1, green: 0.85, blue: 0.5), Color(red: 0.85, green: 0.55, blue: 0.2)],
-                                                                    startPoint: .top, endPoint: .bottom))
-                                      : AnyShapeStyle(Color.white.opacity(0.10)))
-                )
-                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.white.opacity(primary ? 0 : 0.25), lineWidth: 1))
+    private var plate: some View {
+        HStack(spacing: 10) {
+            Text(String(Pref.nickname.prefix(1))).font(.system(size: 22, weight: .black)).foregroundStyle(Paint.red)
+                .frame(width: 36, height: 42).modifier(TileShape(depth: 4, radius: 7))
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(nickname.isEmpty ? "我" : String(nickname.prefix(8))).font(.system(size: 16, weight: .heavy))
+                    Text(record.title).font(.system(size: 11, weight: .bold)).padding(.horizontal, 7).padding(.vertical, 2).background(Capsule().fill(Paint.green))
+                }
+                Text(record.hands == 0 ? "还没开过张" : "\(record.hands) 局 · 胡牌率 \(record.winRate)").font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.85))
+            }
         }
-        .buttonStyle(.plain)
+        .foregroundStyle(.white)
+        .padding(.leading, 8).padding(.trailing, 16).padding(.vertical, 6)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.black.opacity(0.42)))
     }
 }
 
-struct SettingsView: View {
-    @AppStorage("sfxOn") private var sfxOn = true
-    @AppStorage("voiceOn") private var voiceOn = true
-    @AppStorage("ambientOn") private var ambientOn = true
-    @Environment(\.dismiss) private var dismiss
-
+/// 认识牌友：镜头凑到本人面前，旁边一张介绍。
+struct FriendCard: View {
+    let seat: Int
+    var onNext: (Int) -> Void
+    var onClose: () -> Void
+    private struct Info { let name, line, style: String; let traits: [(String, Double)] }
+    private static let all: [Int: Info] = [
+        1: Info(name: "王叔", line: "不急，想好了再打。", style: "稳健型。宁可不胡，也不点炮。", traits: [("进攻", 0.35), ("防守", 0.85), ("做大牌", 0.30), ("手速", 0.30)]),
+        2: Info(name: "李姐", line: "小胡没意思，要胡就胡大的。", style: "大牌型。爱做清一色、对对胡，等得起。", traits: [("进攻", 0.55), ("防守", 0.55), ("做大牌", 0.90), ("手速", 0.60)]),
+        3: Info(name: "阿强", line: "碰！快点快点，到你了。", style: "进攻型。能碰就碰，出牌爱拍桌子。", traits: [("进攻", 0.85), ("防守", 0.35), ("做大牌", 0.45), ("手速", 0.90)]),
+    ]
     var body: some View {
-        NavigationStack {
-            Form {
-                Section("声音") {
-                    Toggle("牌声、骰子、洗牌机", isOn: $sfxOn)
-                    Toggle("语音报牌（碰、杠、胡、牌名）", isOn: $voiceOn)
-                    Toggle("棋牌室环境声", isOn: $ambientOn)
-                }
-                Section("说明") {
-                    Text("广东、港式玩法自动用粤语报牌，台湾十六张用台湾腔国语。")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
-                Section("第三方素材") {
-                    Text("王叔的人物模型：“Indian Man in suit”，作者 Nodeaxis Interactive，授权 CC Attribution 4.0（有改动：换算表情骨骼、调整西装颜色）。\nhttps://sketchfab.com/3d-models/indian-man-in-suit-985dd9756d89464b9380414b5b12d8aa\nhttps://creativecommons.org/licenses/by/4.0/")
-                        .font(.footnote)
-                    if TableScene.hasBeard {
-                    Text("阿强的头部模型：“Man base mesh”，作者 BlakkMato，授权 CC Attribution 4.0（有改动：只取头部，接到生成的身体上）。\nhttps://sketchfab.com/3d-models/man-base-mesh-a870a28384fb428da535b6a816fea73e\nhttps://creativecommons.org/licenses/by/4.0/")
-                        .font(.footnote)
+        let f = Self.all[seat]!
+        HStack {
+            Spacer()
+            TablePanel(title: "friends", titleText: "牌友", onClose: onClose) {
+                VStack(alignment: .leading, spacing: 11) {
+                    Text(f.name).font(.system(size: 30, weight: .black))
+                    Text("“\(f.line)”").font(.system(size: 15, weight: .medium)).foregroundStyle(.white.opacity(0.9))
+                    Text(f.style).font(.system(size: 13)).foregroundStyle(.white.opacity(0.78)).fixedSize(horizontal: false, vertical: true)
+                    ForEach(f.traits, id: \.0) { t in
+                        HStack(spacing: 10) {
+                            Text(t.0).font(.system(size: 13, weight: .semibold)).frame(width: 46, alignment: .leading)
+                            GeometryReader { g in
+                                Capsule().fill(.black.opacity(0.3))
+                                Capsule().fill(Paint.tile).frame(width: g.size.width * t.1)
+                            }
+                            .frame(height: 7)
+                        }
+                        .accessibilityElement(children: .ignore).accessibilityLabel("\(t.0) \(Int(t.1 * 100))")
                     }
-                    Text("本家的头部模型：“Lolipop women”，李姐的头部模型：“Japan Women in swimwear”，作者均为 YØD，授权 CC Attribution 4.0（有改动：只取头部，去掉棒棒糖，接到生成的身体上）。\nhttps://sketchfab.com/3d-models/477a0017d9ee4a2792176ef45f2b73cc\nhttps://sketchfab.com/3d-models/7c430952faaa4b09801b13f13fbd989f\nhttps://creativecommons.org/licenses/by/4.0/")
-                        .font(.footnote)
-                    Text("阿强、本家、李姐的身体和衣服由 MakeHuman / MPFB 生成，素材为 CC0（公共领域）。")
-                        .font(.footnote)
-                }
-            }
-            .navigationTitle("设置")
-            .toolbar { Button("完成") { dismiss() } }
-        }
-        .onChange(of: sfxOn) { SoundEngine.shared.applySettings() }
-        .onChange(of: voiceOn) { SoundEngine.shared.applySettings() }
-        .onChange(of: ambientOn) { SoundEngine.shared.applySettings() }
-    }
-}
-
-struct RulesGuideView: View {
-    @Environment(\.dismiss) private var dismiss
-    var body: some View {
-        NavigationStack {
-            List(RuleSet.allPresets, id: \.variant) { r in
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack {
-                        Text(r.name).font(.headline)
-                        Spacer()
-                        Text(r.region).font(.caption).foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                    HStack(spacing: 10) {
+                        Button { onNext(-1) } label: { Label("上一位", systemImage: "chevron.left").font(.system(size: 14, weight: .bold)).foregroundStyle(Paint.ink).frame(maxWidth: .infinity, minHeight: 38) }.buttonStyle(.tile)
+                        Button { onNext(1) } label: { Label("下一位", systemImage: "chevron.right").labelStyle(.titleAndIcon).font(.system(size: 14, weight: .bold)).foregroundStyle(Paint.ink).frame(maxWidth: .infinity, minHeight: 38) }.buttonStyle(.tile)
                     }
-                    Text(r.summary).font(.subheadline).foregroundStyle(.secondary)
-                    Text(detail(r)).font(.footnote)
                 }
-                .padding(.vertical, 4)
+                .padding(.horizontal, 20).padding(.bottom, 12)
+                .id(seat).transition(.opacity)
             }
-            .navigationTitle("玩法说明")
-            .toolbar { Button("完成") { dismiss() } }
+            .frame(width: 330)
         }
-    }
-
-    func detail(_ r: RuleSet) -> String {
-        var parts: [String] = ["\(r.tileSet.tileCount) 张", "手牌 \(r.handSize) 张"]
-        parts.append(r.allowChi ? "可吃" : "不能吃")
-        parts.append(r.allowDiscardWin ? "可点炮" : "只能自摸")
-        if r.minFan > 0 { parts.append("\(r.minFan) 番起胡") }
-        if r.fanCap > 0 { parts.append("\(r.fanCap) 番封顶") }
-        if r.bloodBattle { parts.append("血战到底") }
-        if r.supportsHorses {
-            parts.append("可抓马（开局前设张数，默认\(r.horseText)）")
-            parts.append(r.scoring == .hongzhong ? "马牌 1、5、9 和红中算中" : "马牌从庄家数起，数到赢家算中")
-            parts.append("每中一马多收一份")
-        }
-        if r.wildcard != .none { parts.append("有癞子") }
-        return parts.joined(separator: " · ")
+        .padding(.vertical, 12).padding(.trailing, 6)
     }
 }
