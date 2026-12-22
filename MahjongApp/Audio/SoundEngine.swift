@@ -1,5 +1,6 @@
 import AVFoundation
 
+/// 人声用声音包（见 VoicePack.swift），没有对应录音时才用系统语音。
 /// 音效：牌碰牌的脆响、摸牌的摩擦、骰子在骰仓里乱跳、自动麻将机洗牌的马达和哗啦声、远处别桌的牌声。
 /// 现在全部用物理模型实时合成（衰减共振 + 噪声），不依赖素材；
 /// 以后把实录音频放进 App 的 Sounds 文件夹（例如 clack_1.wav … clack_6.wav），会自动优先使用实录。
@@ -7,7 +8,7 @@ import AVFoundation
 final class SoundEngine {
     static let shared = SoundEngine()
 
-    enum Effect: String, CaseIterable {
+    enum Effect: String, CaseIterable, Sendable {
         case clack, tileSlide, dice, machine, pushTiles, pushDown, button
     }
 
@@ -21,6 +22,16 @@ final class SoundEngine {
     private let format = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1)!
     private var speakers: [AVSpeechSynthesizer] = (0..<4).map { _ in AVSpeechSynthesizer() }
     private var started = false
+    private var wantsRunning = false
+    /// 人声单独一路：每个座位一个声源，按座位方位摆，比牌声少一点房间混响。
+    private let voiceMix = AVAudioMixerNode()
+    private let voiceReverb = AVAudioUnitReverb()
+    private var mouths: [AVAudioPlayerNode] = []
+    private var clips: [String: AVAudioPCMBuffer] = [:]
+    /// 每个座位用哪个声音包。
+    var packs: [String] = ["meimei", "dashu", "ajie", "xiaoge"]
+    /// 联机时别的玩家自己选的嗓子。
+    var seatVoices: [String?] = [nil, nil, nil, nil]
 
     var effectsVolume: Float = 0.9 { didSet { submix.outputVolume = effectsVolume } }
     var voiceEnabled = true
@@ -36,33 +47,86 @@ final class SoundEngine {
     func start() {
         guard !started else { return }
         started = true
-        try? AVAudioSession.sharedInstance().setCategory(.ambient, options: [.mixWithOthers])
-        try? AVAudioSession.sharedInstance().setActive(true)
-
-        engine.attach(submix)
-        engine.attach(reverb)
+        configureSession()
+        engine.attach(submix); engine.attach(reverb); engine.attach(voiceMix); engine.attach(voiceReverb)
         reverb.loadFactoryPreset(.mediumRoom)
         reverb.wetDryMix = 14
+        voiceReverb.loadFactoryPreset(.smallRoom)
+        voiceReverb.wetDryMix = 9
         engine.connect(submix, to: reverb, format: nil)
         engine.connect(reverb, to: engine.mainMixerNode, format: nil)
+        engine.connect(voiceMix, to: voiceReverb, format: nil)
+        engine.connect(voiceReverb, to: engine.mainMixerNode, format: nil)
         for _ in 0..<12 {
             let p = AVAudioPlayerNode()
             engine.attach(p)
             engine.connect(p, to: submix, format: format)
             pool.append(p)
         }
+        for s in 0..<4 {
+            let p = AVAudioPlayerNode()
+            engine.attach(p)
+            engine.connect(p, to: voiceMix, format: format)
+            p.pan = [0, 0.55, 0, -0.55][s]
+            p.volume = [1.0, 0.95, 0.85, 0.95][s]
+            mouths.append(p)
+        }
         engine.attach(ambientPlayer)
         engine.connect(ambientPlayer, to: engine.mainMixerNode, format: format)
+        applySettings()
+        observe()
+        // 合成音效要算上百毫秒，放后台做，不卡开场动画
+        Task { [weak self] in
+            guard let self else { return }
+            let made = await Task.detached(priority: .userInitiated) { Synth().all() }.value
+            for (e, list) in made { self.buffers[e] = self.loadRecorded(e) ?? list.map(self.pcm) }
+            self.ambient = await Task.detached(priority: .utility) { Synth().ambient() }.value
+            self.resume()
+        }
+        resume()
+    }
+    private var ambient: [Float]?
 
-        synthesizeAll()
-        do { try engine.start() } catch { print("音频启动失败: \(error)") }
-        for p in pool { p.play() }
-        if let amb = makeAmbient() {
-            ambientPlayer.volume = ambientVolume
-            ambientPlayer.scheduleBuffer(amb, at: nil, options: .loops)
+    private func configureSession() {
+        try? AVAudioSession.sharedInstance().setCategory(.ambient, options: [.mixWithOthers])
+        try? AVAudioSession.sharedInstance().setActive(true)
+    }
+
+    /// 来电话、拔耳机、换蓝牙、切后台以后引擎会停；停着的时候往里放声音会直接崩溃。
+    private func observe() {
+        let c = NotificationCenter.default
+        c.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] n in
+            let began = (n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt).flatMap(AVAudioSession.InterruptionType.init) == .began
+            MainActor.assumeIsolated { if !began { self?.resume() } }
+        }
+        c.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.resume() } }
+        c.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.configureSession(); self?.resume() } }
+    }
+
+    func pause() {
+        wantsRunning = false
+        engine.pause()
+        for s in speakers where s.isSpeaking { s.stopSpeaking(at: .immediate) }
+    }
+    func resume() {
+        guard started else { return }
+        wantsRunning = true
+        if !engine.isRunning {
+            try? AVAudioSession.sharedInstance().setActive(true)
+            do { try engine.start() } catch { print("音频启动失败: \(error)"); return }
+        }
+        for p in pool + mouths where !p.isPlaying { p.play() }
+        if let a = ambient, !ambientPlayer.isPlaying {
+            ambientPlayer.stop()
+            ambientPlayer.scheduleBuffer(pcm(a), at: nil, options: .loops)
             ambientPlayer.play()
         }
-        applySettings()
+    }
+    /// 引擎停了就先试着拉起来；拉不起来这一声就不放。
+    private func ready() -> Bool {
+        guard started, wantsRunning else { return false }
+        if !engine.isRunning { resume() }
+        return engine.isRunning
     }
 
     /// 读取设置页的开关。
@@ -72,6 +136,9 @@ final class SoundEngine {
         effectsVolume = flag("sfxOn") ? d.float(forKey: "sfxVolume") : 0
         voiceVolume = d.float(forKey: "voiceVolume")
         voiceEnabled = flag("voiceOn")
+        voiceMix.outputVolume = voiceEnabled ? voiceVolume : 0
+        let new = VoicePack.choice()
+        if new != packs { packs = new; clips = [:] }
         ambientVolume = flag("ambientOn") ? d.float(forKey: "ambientVolume") * 0.7 : 0
     }
 
@@ -79,7 +146,7 @@ final class SoundEngine {
 
     /// seat 决定声像：本家在正前方、下家在右、对家远处、上家在左。
     func play(_ effect: Effect, seat: Int = 0, volume: Float = 1) {
-        guard started, let list = buffers[effect], !list.isEmpty else { return }
+        guard ready(), effectsVolume > 0, let list = buffers[effect], !list.isEmpty else { return }
         let buf = list.randomElement()!
         let p = pool[poolIndex]
         poolIndex = (poolIndex + 1) % pool.count
@@ -89,8 +156,46 @@ final class SoundEngine {
         if !p.isPlaying { p.play() }
     }
 
-    func speak(_ text: String, seat: Int, urgent: Bool = false) {
-        guard voiceEnabled else { return }
+    /// 说一句。返回说多久（秒），嘴型跟着动。
+    @discardableResult
+    func say(_ key: String, seat: Int, urgent: Bool = false) -> Double {
+        guard voiceEnabled, let line = VoiceLine.table[key] else { return 0 }
+        let theirs = seatVoices[seat % 4].flatMap { v in VoicePack.builtIn.contains { $0.id == v } ? v : nil }
+        var pack = VoicePack.resolve(theirs ?? packs[seat % 4], cantonese: voiceLanguage == "zh-HK")
+        if let p = pack, p.id == "mine", p.url(key) == nil { pack = VoicePack.resolve(VoicePack.defaults[seat % 4], cantonese: voiceLanguage == "zh-HK") }
+        if let pack, let clip = clip(key, pack), ready() {
+            let m = mouths[seat % 4]
+            if urgent || m.isPlaying { m.stop() }
+            m.scheduleBuffer(clip, at: nil, options: .interrupts, completionHandler: nil)
+            m.play()
+            return Double(clip.frameLength) / clip.format.sampleRate
+        }
+        let text = voiceLanguage == "zh-HK" ? line.yue : line.zh
+        speak(text, seat: seat, urgent: urgent)
+        return 0.25 + 0.2 * Double(text.count)
+    }
+
+    private func clip(_ key: String, _ pack: VoicePack) -> AVAudioPCMBuffer? {
+        let id = pack.id + "/" + key
+        if let c = clips[id] { return c }
+        guard let u = pack.url(key), let f = try? AVAudioFile(forReading: u), f.length > 0,
+              let raw = AVAudioPCMBuffer(pcmFormat: f.processingFormat, frameCapacity: AVAudioFrameCount(f.length)), (try? f.read(into: raw)) != nil else { return nil }
+        let out: AVAudioPCMBuffer
+        if f.processingFormat.sampleRate == format.sampleRate, f.processingFormat.channelCount == 1 { out = raw } else {
+            guard let conv = AVAudioConverter(from: f.processingFormat, to: format),
+                  let b = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(Double(raw.frameLength) * format.sampleRate / f.processingFormat.sampleRate) + 64) else { return nil }
+            var fed = false
+            conv.convert(to: b, error: nil) { _, st in
+                if fed { st.pointee = .endOfStream; return nil }
+                fed = true; st.pointee = .haveData; return raw
+            }
+            out = b
+        }
+        clips[id] = out
+        return out
+    }
+
+    private func speak(_ text: String, seat: Int, urgent: Bool = false) {
         let u = AVSpeechUtterance(string: text)
         u.voice = AVSpeechSynthesisVoice(language: voiceLanguage) ?? AVSpeechSynthesisVoice(language: "zh-CN")
         u.rate = urgent ? 0.56 : 0.50
@@ -99,26 +204,6 @@ final class SoundEngine {
         let s = speakers[seat % 4]
         if urgent && s.isSpeaking { s.stopSpeaking(at: .immediate) }
         s.speak(u)
-    }
-
-    // MARK: 合成
-
-    private func synthesizeAll() {
-        for e in Effect.allCases {
-            if let recorded = loadRecorded(e), !recorded.isEmpty {
-                buffers[e] = recorded
-                continue
-            }
-            switch e {
-            case .clack: buffers[e] = (0..<8).map { _ in clack(hardness: Float.random(in: 0.7...1.0)) }
-            case .tileSlide: buffers[e] = (0..<4).map { _ in slide() }
-            case .dice: buffers[e] = [diceRattle()]
-            case .machine: buffers[e] = [machine()]
-            case .pushTiles: buffers[e] = [pushTiles()]
-            case .pushDown: buffers[e] = (0..<2).map { _ in pushDown() }
-            case .button: buffers[e] = [clack(hardness: 0.4, length: 0.05)]
-            }
-        }
     }
 
     private func loadRecorded(_ e: Effect) -> [AVAudioPCMBuffer]? {
@@ -135,18 +220,29 @@ final class SoundEngine {
         return out.isEmpty ? nil : out
     }
 
-    private func makeBuffer(seconds: Double, _ fill: (inout [Float]) -> Void) -> AVAudioPCMBuffer {
+    private func pcm(_ samples: [Float]) -> AVAudioPCMBuffer {
+        let buf = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count))!
+        buf.frameLength = AVAudioFrameCount(samples.count)
+        samples.withUnsafeBufferPointer { buf.floatChannelData![0].update(from: $0.baseAddress!, count: samples.count) }
+        return buf
+    }
+}
+
+/// 纯计算的音效合成，不碰音频引擎，可以在后台跑。
+private struct Synth: Sendable {
+    func all() -> [SoundEngine.Effect: [[Float]]] {
+        [.clack: (0..<8).map { _ in clack(hardness: Float.random(in: 0.7...1.0)) }, .tileSlide: (0..<4).map { _ in slide() }, .dice: [diceRattle()],
+         .machine: [machine()], .pushTiles: [pushTiles()], .pushDown: (0..<2).map { _ in pushDown() }, .button: [clack(hardness: 0.4, length: 0.05)]]
+    }
+
+    private func makeBuffer(seconds: Double, _ fill: (inout [Float]) -> Void) -> [Float] {
         let n = Int(seconds * 44100)
         var samples = [Float](repeating: 0, count: n)
         fill(&samples)
         // 防爆音
         let peak = samples.map(abs).max() ?? 1
         let g: Float = peak > 0.95 ? 0.95 / peak : 1
-        let buf = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(n))!
-        buf.frameLength = AVAudioFrameCount(n)
-        let ch = buf.floatChannelData![0]
-        for i in 0..<n { ch[i] = samples[i] * g }
-        return buf
+        return g == 1 ? samples : samples.map { $0 * g }
     }
 
     /// 一次碰撞：若干个衰减的共振频率 + 很短的噪声瞬态。牌是密胺/树脂，声音偏脆偏亮。
@@ -173,7 +269,7 @@ final class SoundEngine {
         }
     }
 
-    private func clack(hardness: Float, length: Double = 0.12) -> AVAudioPCMBuffer {
+    private func clack(hardness: Float, length: Double = 0.12) -> [Float] {
         makeBuffer(seconds: length) { s in
             addImpact(&s, at: 0, gain: 1, hardness: hardness)
             // 常见的“二次轻弹”
@@ -192,14 +288,14 @@ final class SoundEngine {
         }
     }
 
-    private func slide() -> AVAudioPCMBuffer {
+    private func slide() -> [Float] {
         makeBuffer(seconds: 0.22) { s in
             noiseBand(&s, from: 0, to: Int(0.17 * 44100), gain: 1.6, smooth: 0.35)
             addImpact(&s, at: Int(0.165 * 44100), gain: 0.45, hardness: 0.6)
         }
     }
 
-    private func diceRattle() -> AVAudioPCMBuffer {
+    private func diceRattle() -> [Float] {
         makeBuffer(seconds: 1.7) { s in
             var t: Float = 0.02
             while t < 1.5 {
@@ -216,7 +312,7 @@ final class SoundEngine {
     }
 
     /// 自动麻将机：电机嗡嗡声 + 机器里面的牌哗啦哗啦（闷）。
-    private func machine() -> AVAudioPCMBuffer {
+    private func machine() -> [Float] {
         makeBuffer(seconds: 2.4) { s in
             let sr: Float = 44100
             for i in 0..<s.count {
@@ -235,7 +331,7 @@ final class SoundEngine {
     }
 
     /// 收牌：大家把牌推进机器口。
-    private func pushTiles() -> AVAudioPCMBuffer {
+    private func pushTiles() -> [Float] {
         makeBuffer(seconds: 0.9) { s in
             noiseBand(&s, from: 0, to: Int(0.7 * 44100), gain: 1.2, smooth: 0.3)
             var t: Float = 0.02
@@ -247,7 +343,7 @@ final class SoundEngine {
     }
 
     /// 推倒亮牌：一排牌依次倒在台呢上。
-    private func pushDown() -> AVAudioPCMBuffer {
+    private func pushDown() -> [Float] {
         makeBuffer(seconds: 0.45) { s in
             var t: Float = 0
             for _ in 0..<12 {
@@ -258,7 +354,7 @@ final class SoundEngine {
     }
 
     /// 环境声：房间底噪 + 隔壁桌偶尔的牌声（闷、远）。
-    private func makeAmbient() -> AVAudioPCMBuffer? {
+    func ambient() -> [Float] {
         makeBuffer(seconds: 12) { s in
             var brown: Float = 0
             for i in 0..<s.count {

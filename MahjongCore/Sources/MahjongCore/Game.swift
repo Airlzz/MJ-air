@@ -40,7 +40,7 @@ public struct PlayerState: Sendable {
     }
 }
 
-public enum ClaimOption: Hashable, Sendable {
+public enum ClaimOption: Hashable, Sendable, Codable {
     case win
     case kong
     case pong
@@ -64,7 +64,7 @@ public enum ClaimOption: Hashable, Sendable {
     }
 }
 
-public enum PlayerDecision: Hashable, Sendable {
+public enum PlayerDecision: Hashable, Sendable, Codable {
     case exchange([Tile])
     case missingSuit(Suit)
     case discard(Tile)
@@ -76,7 +76,7 @@ public enum PlayerDecision: Hashable, Sendable {
     case ready(Tile)
 }
 
-public struct TurnOptions: Sendable {
+public struct TurnOptions: Sendable, Codable {
     public let seat: Int
     public let canSelfWin: Bool
     public let kongKinds: [TileKind]
@@ -106,7 +106,7 @@ public enum Pending: Sendable {
     case handOver(HandResult)
 }
 
-public struct WinRecord: Sendable, Identifiable {
+public struct WinRecord: Sendable, Codable, Identifiable {
     public let id: Int
     public let seat: Int
     public let fromSeat: Int?
@@ -122,12 +122,12 @@ public struct WinRecord: Sendable, Identifiable {
     public var isSelfDraw: Bool { fromSeat == nil }
 }
 
-public struct ScoreChange: Sendable {
+public struct ScoreChange: Sendable, Codable {
     public let deltas: [Int]
     public let reason: String
 }
 
-public struct HandResult: Sendable {
+public struct HandResult: Sendable, Codable {
     public var wins: [WinRecord]
     public var isExhaustiveDraw: Bool
     public var deltas: [Int]
@@ -137,7 +137,7 @@ public struct HandResult: Sendable {
     public var finalMelds: [[Meld]]
 }
 
-public struct HandStartInfo: Sendable {
+public struct HandStartInfo: Sendable, Codable {
     public let handNumber: Int
     public let dealer: Int
     public let dice: [Int]
@@ -146,9 +146,9 @@ public struct HandStartInfo: Sendable {
     public let wildKind: TileKind?
 }
 
-public enum IndicatorKind: String, Sendable { case dora, gold, laizi, chicken }
+public enum IndicatorKind: String, Sendable, Codable { case dora, gold, laizi, chicken }
 
-public enum GameEvent: Sendable {
+public enum GameEvent: Sendable, Codable {
     /// 翻出一张指示牌（宝牌指示、开金、翻赖子、翻鸡），wild 是由它定出来的牌。
     case indicatorRevealed(kind: IndicatorKind, tile: Tile, target: TileKind)
     case readyDeclared(seat: Int)

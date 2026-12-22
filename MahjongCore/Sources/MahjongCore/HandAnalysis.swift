@@ -81,7 +81,7 @@ public enum Block: Hashable, Sendable, Codable {
 }
 
 /// 一种标准型（4 面子 + 1 将）拆法。只包含暗手部分；副露另算。
-public struct Decomposition: Hashable, Sendable {
+public struct Decomposition: Hashable, Sendable, Codable {
     public var pair: TileKind
     public var sets: [Block]
 
@@ -91,7 +91,7 @@ public struct Decomposition: Hashable, Sendable {
     }
 }
 
-public enum WinShape: Hashable, Sendable {
+public enum WinShape: Hashable, Sendable, Codable {
     case standard(Decomposition)
     case sevenPairs(quads: Int)
     case thirteenOrphans

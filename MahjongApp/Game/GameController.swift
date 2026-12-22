@@ -76,14 +76,24 @@ final class GameController {
     /// 按下“立直 / 听 / 敲”以后，等你选打哪张。
     var choosingReady = false
     @ObservationIgnored private var diceContinuation: CheckedContinuation<SIMD2<Float>?, Never>?
+    @ObservationIgnored private var lastChat: TimeInterval = -99
     @ObservationIgnored private var waitsCache: (key: [Int], waits: [TileKind]) = ([], [])
+
+    /// 联机时牌局在服务器上，这里只演动画、报操作。
+    let link: RoomLink?
+    private(set) var askSeconds = 0
+    private(set) var askUntil: Date?
+    @ObservationIgnored private var askTurn = 0
+    @ObservationIgnored private var netWaits: [TileKind] = []
+    @ObservationIgnored private var idle: Task<Void, Never>?
 
     private var humanContinuation: CheckedContinuation<PlayerDecision, Never>?
     private var nextHandContinuation: CheckedContinuation<Void, Never>?
     private var loopTask: Task<Void, Never>?
 
-    init(rules: RuleSet, scene: TableScene) {
+    init(rules: RuleSet, scene: TableScene, link: RoomLink? = nil) {
         self.rules = rules
+        self.link = link
         self.scene = scene
         let seed = UInt64.random(in: .min ... .max)      // 系统级真随机，不用时间当种子
         self.rng = SeededRandom(seed: .random(in: .min ... .max))
@@ -110,7 +120,7 @@ final class GameController {
             guard let self else { return }
             SoundEngine.shared.start()
             await self.scene.buildRoom()
-            self.scene.setTable(hand: Pref.handWash)
+            self.scene.setTable(hand: self.link?.room?.handWash ?? Pref.handWash)
             await self.scene.prepareTiles(self.rules.tileSet.makeTiles())
             if let v = UserDefaults.standard.object(forKey: "cameraMode") as? Int, let m = CameraMode(rawValue: v) { self.scene.applyCamera(m) } else { self.scene.applyCamera(.lookUp) }
             self.loading = false
@@ -121,7 +131,7 @@ final class GameController {
                 if let v = env["MJ_SPEED"].flatMap(Double.init) { self.scene.animator.speed = v }
                 self.scene.logFrames = true
             }
-            await self.mainLoop()
+            if self.link != nil { await self.remoteLoop() } else { await self.mainLoop() }
         }
     }
 
@@ -133,7 +143,7 @@ final class GameController {
         SoundEngine.shared.voiceLanguage = pick == "auto" ? auto : pick
         SoundEngine.shared.applySettings()
         scene.animator.speed = Pref.speed
-        names[humanSeat] = Pref.nickname
+        if link == nil { names[humanSeat] = Pref.nickname; SoundEngine.shared.seatVoices = [nil, nil, nil, nil] }
     }
 
     /// 离桌：把没做完的动作快进掉，等牌局循环真正停下。
@@ -146,6 +156,8 @@ final class GameController {
 
     func stop() {
         loopTask?.cancel()
+        idle?.cancel()
+        link?.stopReading()
         humanContinuation?.resume(returning: .pass)
         humanContinuation = nil
         nextHandContinuation?.resume()
@@ -153,11 +165,143 @@ final class GameController {
         flickDice(nil)
     }
 
+    // MARK: - 联机
+
+    private func remoteLoop() async {
+        guard let link else { return }
+        link.onSaid = { [weak self] s, k in self?.say(k, seat: s, urgent: false) }
+        if let r = link.room { apply(r) }
+        /// 上一条牌局消息的序号；synced = 手上的牌局是完整的（见过开局或快照）。
+        var lastSeq: Int?, synced = false
+        while !Task.isCancelled, let m = await link.next() {
+            switch m {
+            case .room(let r): apply(r)
+            case .batch(let b):
+                idle?.cancel()
+                clearAsk()
+                let opening = b.events.contains(where: { if case .handStarted = $0 { return true }; return false })
+                if !opening, !synced || (lastSeq.map { b.seq > $0 + 1 } ?? false) {
+                    debugLog("MJ NET 漏了消息（\(lastSeq ?? -1) → \(b.seq)），重新要一份牌局")
+                    synced = false
+                    link.resync()
+                    continue
+                }
+                synced = true; lastSeq = b.seq
+                if opening {
+                    scene.forgetFaces()
+                    wonSeats = []; missingSuits = [nil, nil, nil, nil]; readySeats = []; keyTiles = []
+                }
+                for e in b.events { scene.learn(e.knownTiles) }
+                netWaits = []
+                await play(b.events)
+                if Task.isCancelled { return }
+                scores = b.scores
+                netWaits = b.waits
+                link.send(.seen(seq: b.seq))
+                ponder()
+            case .snapshot(let t, let sc, let w):
+                idle?.cancel()
+                clearAsk()
+                handNumber = t.start.handNumber; dealer = t.start.dealer; roundWind = t.start.roundWind; wallRemaining = t.wallRemaining
+                scores = sc; netWaits = w
+                missingSuits = t.seats.map(\.missing)
+                wonSeats = Set(t.seats.indices.filter { t.seats[$0].won }); readySeats = Set(t.seats.indices.filter { t.seats[$0].ready })
+                keyTiles = []
+                if rules.scoring == .riichi { keyTiles = t.indicators.map { KeyTile(label: "宝牌", kind: Riichi.dora(after: $0.kind)) } }
+                else if let k = t.wildKind { keyTiles = [KeyTile(label: rules.scoring == .fuzhou ? "金" : rules.scoring == .wuhan ? "赖子" : rules.scoring == .hangzhou ? "财神" : "癞子", kind: k)] }
+                else if let k = t.treasure { keyTiles = [KeyTile(label: "宝", kind: k)] }
+                scene.setWinds(dealer: dealer)
+                scene.restore(t)
+                synced = true; lastSeq = nil
+                turnSeat = t.turn
+                scene.setTurn(t.turn)
+                hint = nil
+            case .ask(let id, let q, let sec):
+                idle?.cancel()
+                if case .turn(let o, _) = q, !o.discardable.isSubset(of: Set((scene.seats[0].hand + (scene.seats[0].drawn.map { [$0] } ?? [])).map(\.id))) {
+                    debugLog("MJ NET 漏了消息，重新要一份牌局")
+                    link.resync()
+                    if link.state != .online { continue }
+                }
+                askTurn = id
+                askSeconds = sec
+                askUntil = Date().addingTimeInterval(Double(sec))
+                hint = nil
+                switch q {
+                case .exchange: hint = "换三张：选三张同花色的牌"; exchangeSelection = []; phase = .exchange
+                case .missingSuit(let s): hint = "定缺：选一门不要的花色"; phase = .missingSuit(suggested: s)
+                case .turn(let o, let clear):
+                    turnSeat = humanSeat
+                    scene.setTurn(humanSeat)
+                    phase = .turn(o)
+                    hint = clear.map { "先打完缺的那门（\($0.name)）" } ?? (o.afterClaim ? "请出牌" : nil)
+                    if Pref.d.bool(forKey: "haptics") { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+                case .claim(let t, let o): scene.learn([t]); phase = .claim(tile: t, options: o)
+                }
+                if ProcessInfo.processInfo.environment["MJ_NETBOT"] != nil { robot(q, id) }
+            case .askOver: clearAsk()
+            case .error(let e): hint = e
+            case .left(let why):
+                clearAsk()
+                hint = why.isEmpty ? nil : why + "，请离桌"
+                return
+            default: break
+            }
+        }
+    }
+    /// 调试：两台模拟器自动对打时替人按按钮，走的是跟真人一样的路。
+    private func robot(_ q: NetAsk, _ id: Int) {
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(0.7))
+            guard let self, self.askTurn == id, self.askUntil != nil else { return }
+            let holes = self.scene.wallHoles()
+            if !holes.isEmpty { debugLog("MJ HOLES 联机 第\(self.handNumber)局 余\(self.wallRemaining) \(holes)") }
+            let hand = self.scene.seats[0].hand + (self.scene.seats[0].drawn.map { [$0] } ?? [])
+            switch q {
+            case .exchange: if let g = Dictionary(grouping: hand, by: \.kind.suit).values.first(where: { $0.count >= 3 && $0[0].kind.isNumbered }) { self.decide(.exchange(Array(g.prefix(3)))) }
+            case .missingSuit(let s): self.decide(.missingSuit(s))
+            case .turn(let o, _):
+                if !o.discardable.isSubset(of: Set(hand.map(\.id))) { debugLog("MJ NET 桌上的牌和服务器对不上 少 \(o.discardable.subtracting(hand.map(\.id)))") }
+                if hand.contains(where: { $0.kind.isHidden || self.scene.shownFaces[$0.id] != $0.kind }) { debugLog("MJ NET 我的牌里有没开脸的") }
+                if o.canSelfWin { self.decide(.selfWin) } else if let t = hand.first(where: { o.readyDiscards.contains($0.id) }) { self.decide(.ready(t)) }
+                else if let t = hand.filter({ o.discardable.contains($0.id) }).max(by: { a, b in hand.filter { abs($0.kind.index - a.kind.index) < 2 }.count > hand.filter { abs($0.kind.index - b.kind.index) < 2 }.count }) { self.decide(.discard(t)) }
+            case .claim(_, let o): self.decide(o.contains(.win) ? .claim(.win) : o.contains(.pong) ? .claim(.pong) : .pass)
+            }
+        }
+    }
+    private func apply(_ r: RoomInfo) {
+        for s in 0..<4 { names[s] = r.seats[s].name + (r.seats[s].isBot || r.seats[s].online ? "" : "（掉线）") }
+        autoPlay = r.seats[humanSeat].auto
+        SoundEngine.shared.seatVoices = r.seats.enumerated().map { k, s in k == humanSeat || s.isBot ? nil : s.voice }
+    }
+    private func clearAsk() {
+        askUntil = nil
+        exchangeSelection = []
+        selectedTileID = nil
+        choosingReady = false
+        scene.selected = nil
+        scene.setRaised([])
+        if case .handOver = phase { return }
+        phase = .waiting
+        hint = nil
+    }
+    /// 等别人的时候，让他看起来在想牌。
+    private func ponder() {
+        guard let s = turnSeat, s != humanSeat else { return }
+        idle = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(0.3))
+            guard !Task.isCancelled else { return }
+            await self?.scene.think(seat: s, seconds: 9)
+        }
+    }
+
     private func mainLoop() async {
         var events = game.startHand()
         while !Task.isCancelled {
             await play(events)
             if ProcessInfo.processInfo.environment["MJ_PLAY"] != nil, !Task.isCancelled, case .turn = game.pending {      // 调试：桌上的牌必须和引擎里的一致
+                let holes = scene.wallHoles()
+                if !holes.isEmpty { debugLog("MJ HOLES 单机 第\(handNumber)局 余\(wallRemaining) \(holes)") }
                 for s in 0..<4 where !game.players[s].hasWon {
                     let a = Set(game.players[s].hand.map(\.id)), m = scene.seats[s], b = Set((m.hand + (m.drawn.map { [$0] } ?? [])).map(\.id))
                     if a != b { debugLog("MJ MISMATCH seat \(s) 少 \(a.subtracting(b)) 多 \(b.subtracting(a))") }
@@ -262,6 +406,7 @@ final class GameController {
             }.value
             // 有时想都不想就打，有时犹豫半天
             let mood = [0.45, 0.8, 1, 1, 1.25, 1.7].randomElement()!
+            if think * mood > 2.2 { chat(["c_think1", "c_think2"], seat: seat, chance: 0.3) }
             await scene.think(seat: seat, seconds: think * mood)
             let decision = await Task.detached { ai.chooseTurn(view: view, options: opts) }.value
             return (try? game.submit(decision, seat: seat)) ?? fallbackDiscard(opts)
@@ -297,7 +442,15 @@ final class GameController {
     /// 等真人操作；不合法就提示并重新等。
     private func askHuman() async -> [GameEvent] {
         while !Task.isCancelled {
+            let nag = Task { [weak self] in                       // 你想太久，牌友会催
+                for wait in [16.0, 28.0] {
+                    try? await Task.sleep(for: .seconds(wait))
+                    if Task.isCancelled { return }
+                    self?.chat(["c_hurry1", "c_hurry2", "c_hurry3"], seat: Int.random(in: 1...3), chance: 0.8)
+                }
+            }
             let d = await withCheckedContinuation { self.humanContinuation = $0 }
+            nag.cancel()
             if Task.isCancelled { return [] }
             do {
                 let events = try game.submit(d, seat: humanSeat)
@@ -318,6 +471,13 @@ final class GameController {
     // MARK: - 真人输入
 
     func decide(_ d: PlayerDecision) {
+        if let link {
+            guard askUntil != nil else { return }
+            SoundEngine.shared.play(.button)
+            link.send(.decide(turn: askTurn, d))
+            clearAsk()
+            return
+        }
         guard let c = humanContinuation else { return }
         humanContinuation = nil
         SoundEngine.shared.play(.button)
@@ -385,11 +545,13 @@ final class GameController {
     }
 
     func nextHand() {
+        if let link { link.send(.nextHand); phase = .waiting; hint = "等其他人…"; return }
         nextHandContinuation?.resume()
         nextHandContinuation = nil
     }
 
     func setAutoPlay(_ on: Bool) {
+        if let link { link.send(.auto(on)); return }
         autoPlay = on
         if on, humanContinuation != nil {
             switch phase {
@@ -420,6 +582,7 @@ final class GameController {
 
     /// 我当前听什么（界面提示用）。
     var humanWaits: [TileKind] {
+        if link != nil { return netWaits }
         let p = game.players[humanSeat]
         guard (p.hand.count) % 3 == 1, !p.hasWon else { return [] }
         let key = p.hand.map(\.id) + [p.melds.count, game.wildKind?.index ?? -1]
@@ -450,12 +613,24 @@ final class GameController {
         }
     }
 
-    private func say(_ mandarin: String, _ cantonese: String, seat: Int, urgent: Bool = true) {
-        SoundEngine.shared.speak(useCantonese ? cantonese : mandarin, seat: seat, urgent: urgent)
-        scene.talk(seat, seconds: 0.25 + 0.2 * Float(mandarin.count))
-    }
+    /// 联机时的快捷短语：自己念，也发给别人。
+    func shout(_ key: String) { say(key, seat: humanSeat); link?.send(.say(key)) }
 
-    private func tileName(_ k: TileKind) -> String { useCantonese ? k.cantoneseName : k.name }
+    private func say(_ key: String, seat: Int, urgent: Bool = true) {
+        let t = SoundEngine.shared.say(key, seat: seat, urgent: urgent)
+        if t > 0 { scene.talk(seat, seconds: Float(t)) }
+    }
+    /// 牌友闲聊。别太话痨：两句之间至少隔 25 秒。
+    private func chat(_ keys: [String], seat: Int, chance: Double) {
+        guard link == nil, Pref.d.bool(forKey: "chatter"), seat != humanSeat, Double.random(in: 0...1) < chance, scene.animator.time - lastChat > 25 else { return }
+        lastChat = scene.animator.time
+        let key = keys.randomElement()!
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Double.random(in: 0.9...1.6)))
+            guard let self, !Task.isCancelled, self.loopTask?.isCancelled == false else { return }
+            self.say(key, seat: seat, urgent: false)
+        }
+    }
 
     private func play(_ events: [GameEvent]) async {
         for e in events {
@@ -476,7 +651,7 @@ final class GameController {
                 await scene.playShuffleAndBuild(wallTiles: info.wallTiles, dealer: info.dealer, dice: info.dice)
                 hint = "\(names[info.dealer])（庄）掷骰"
                 var flick: SIMD2<Float>?
-                if scene.handTable, info.dealer == humanSeat, !autoPlay {
+                if link == nil, scene.handTable, info.dealer == humanSeat, !autoPlay, !Task.isCancelled {
                     hint = "你坐庄：往上一滑，把骰子抛出去"
                     phase = .dice
                     Task { [weak self] in try? await Task.sleep(for: .seconds(8)); self?.flickDice(nil) }      // 不滑就自己抛
@@ -490,6 +665,7 @@ final class GameController {
                 hint = nil
                 try? await Task.sleep(for: .seconds(0.4))
                 diceText = nil
+                chat(handNumber == 1 ? ["c_hi1", "c_hi2"] : ["c_hi1"], seat: Int.random(in: 1...3), chance: handNumber == 1 ? 1 : 0.25)
 
             case .dealt(let seat, let tiles):
                 wallRemaining -= tiles.count
@@ -503,7 +679,7 @@ final class GameController {
 
             case .flowerRevealed(let seat, let tile):
                 callout(seat, "补花", big: false)
-                say("补花", "補花", seat: seat, urgent: false)
+                say("flower", seat: seat, urgent: false)
                 await scene.animateFlower(seat: seat, tile: tile)
 
             case .handSorted(let seat):
@@ -523,16 +699,15 @@ final class GameController {
 
             case .discarded(let seat, let tile):
                 turnSeat = seat
-                SoundEngine.shared.speak(tileName(tile.kind), seat: seat)
-                scene.talk(seat, seconds: 0.6)
+                say("t\(tile.kind.index)", seat: seat, urgent: false)
                 await scene.animateDiscard(seat: seat, tile: tile)
 
             case .claimed(let seat, let option, let meld, let from):
                 let text: String
                 switch option {
-                case .chi: text = "吃"; say("吃", "上", seat: seat)
-                case .pong: text = "碰"; say("碰", "碰", seat: seat)
-                case .kong: text = "杠"; say("杠", "槓", seat: seat)
+                case .chi: text = "吃"; say("chi", seat: seat)
+                case .pong: text = "碰"; say("pong", seat: seat)
+                case .kong: text = "杠"; say("kong", seat: seat)
                 case .win: text = "胡"
                 }
                 callout(seat, text)
@@ -543,7 +718,7 @@ final class GameController {
             case .kongDeclared(let seat, let meld):
                 let text = meld.isConcealed ? "暗杠" : "补杠"
                 callout(seat, text)
-                say("杠", "槓", seat: seat)
+                say("kong", seat: seat)
                 await scene.animateKong(seat: seat, meld: meld)
 
             case .passed:
@@ -562,18 +737,20 @@ final class GameController {
             case .readyDeclared(let seat):
                 readySeats.insert(seat)
                 callout(seat, readyWord)
-                say(rules.scoring == .riichi ? "立直" : rules.scoring == .shanghai ? "敲" : "听了", "聽", seat: seat)
+                say(rules.scoring == .riichi ? "riichi" : rules.scoring == .shanghai ? "qiao" : "ready", seat: seat)
                 await scene.animateReady(seat: seat, stick: rules.scoring == .riichi)
 
             case .loneKong(let seat, let tile):
                 callout(seat, tile.kind == .red ? "红中杠" : "赖子杠", big: false)
-                say(tile.kind == .red ? "红中杠" : "赖子杠", "槓", seat: seat)
+                say(tile.kind == .red ? "redkong" : "wildkong", seat: seat)
                 await scene.animateFlower(seat: seat, tile: tile)
 
             case .openingWin(let seat, let list):
                 callout(seat, list.joined(separator: " "), big: false)
-                say(list.joined(separator: "，"), "", seat: seat, urgent: false)
-                try? await Task.sleep(for: .seconds(1.2))
+                for n in list {
+                    if let k = ["四喜": "o1", "板板胡": "o2", "缺一色": "o3", "六六顺": "o4"][n] { say(k, seat: seat); try? await Task.sleep(for: .seconds(0.9)) }
+                }
+                try? await Task.sleep(for: .seconds(0.6))
 
             case .treasureSet(let seat, let kind):
                 if seat == humanSeat { keyTiles = [KeyTile(label: "宝", kind: kind)] } else { callout(seat, "看宝", big: false) }
@@ -584,16 +761,18 @@ final class GameController {
                 else if record.isSelfDraw { text = "自摸" }
                 else { text = rules.scoring == .riichi ? "荣和" : "胡" }
                 callout(record.seat, text)
-                if record.isSelfDraw { say("自摸", "自摸", seat: record.seat) } else { say(rules.scoring == .riichi ? "荣" : "胡了", "食糊", seat: record.seat) }
+                if record.isSelfDraw { say("zimo", seat: record.seat) } else { say(rules.scoring == .riichi ? "ron" : "hu", seat: record.seat) }
                 wonSeats.insert(record.seat)
                 await scene.animateWin(record)
+                chat(["c_win1", "c_win2"], seat: record.seat, chance: 0.45)
+                if let loser = record.fromSeat { chat(["c_bad1", "c_bad2", "c_lose1"], seat: loser, chance: 0.5) }
                 try? await Task.sleep(for: .seconds(0.8))
 
             case .horsesRevealed(let seat, let tiles, let hits):
                 let hitIDs = Set(hits.map(\.id))
                 horseShow = HorseShow(seat: seat, total: tiles.count, hits: hitIDs)
                 let bird = rules.scoring == .changsha
-                say(bird ? "扎鸟" : "抓马", "捉馬", seat: seat, urgent: false)
+                say(bird ? "bird" : "horse", seat: seat, urgent: false)
                 await scene.animateHorses(tiles, hits: hits, seat: seat) { [weak self] t in self?.horseShow?.tiles.append(t) }
                 let points = rules.horseAllHit ? tiles.reduce(0) { $0 + ($1.kind.isNumbered ? $1.kind.rank : 10) } : hits.count
                 horseShow?.summary = bird ? (points > 0 ? "中 \(points) 鸟，那份翻倍" : "没中鸟") : points > 0 ? "中 \(points) 马，得分 ×\(points + 1)" : "没中马"
@@ -609,31 +788,37 @@ final class GameController {
                         self?.floats.removeAll { $0.id == f.id }
                     }
                 }
-                scores = game.players.map(\.score)
+                scores = link == nil ? game.players.map(\.score) : zip(scores, change.deltas).map(+)
 
             case .handEnded(let result):
-                scores = game.players.map(\.score)
+                if link == nil { scores = game.players.map(\.score) }
                 turnSeat = nil
                 scene.setTurn(nil)
                 var show = Set(result.wins.map(\.seat))
-                if result.isExhaustiveDraw {                                      // 要验牌的玩法才摊开，别的都扣着
+                if link == nil, result.isExhaustiveDraw {                         // 要验牌的玩法才摊开，别的都扣着
                     if [.sichuan, .guiyang].contains(rules.scoring) { show = [0, 1, 2, 3] }
                     if rules.scoring == .riichi { show = Set((0..<4).filter { s in game.players[s].ready || result.notes.contains { $0.hasPrefix("听牌") && $0.contains(names[s]) } }) }
                 }
+                if link != nil { show = Set((0..<4).filter { s in !result.finalHands[s].contains { $0.kind.isHidden } }) }      // 服务器给了牌面的才摊开
                 scene.revealAll(hands: result.finalHands, show: show)
                 if result.isExhaustiveDraw {
                     callout(humanSeat, "流局", big: true)
+                    say("draw", seat: Int.random(in: 1...3), urgent: false)
                 }
                 try? await Task.sleep(for: .seconds(1.6))
                 if !autoPlay || ProcessInfo.processInfo.environment["MJ_RECORD"] != nil { PlayerRecord.shared.add(result, seat: humanSeat, variant: rules.variant) }
                 phase = .handOver(result)
+                if link != nil, ProcessInfo.processInfo.environment["MJ_NETBOT"] != nil {
+                    debugLog("MJ NET 第 \(handNumber) 局打完 分 \(scores) 赢家 \(result.wins.map { names[$0.seat] })")
+                    Task { [weak self] in try? await Task.sleep(for: .seconds(2)); self?.nextHand() }
+                }
             }
         }
     }
 }
 
 /// 调试输出；设了 MJ_LOG 就同时写进那个文件（模拟器控制台不可靠）。
-private func debugLog(_ t: String) {
+func debugLog(_ t: String) {
     print(t)
     #if targetEnvironment(simulator)
     guard let p = ProcessInfo.processInfo.environment["MJ_LOG"] else { return }

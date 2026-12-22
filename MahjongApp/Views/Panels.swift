@@ -124,35 +124,6 @@ struct OptionsView: View {
     }
 }
 
-/// 联机还没做好，老实说清楚，先让人知道会是什么样。
-struct OnlinePanel: View {
-    var onClose: () -> Void
-    var onPractice: () -> Void
-    var body: some View {
-        Sheet(title: "好友同桌", onClose: onClose) {
-            VStack(spacing: 18) {
-                HStack(spacing: 22) {
-                    ForEach(0..<4, id: \.self) { i in
-                        VStack(spacing: 8) {
-                            if i == 0 { Portrait(size: 84) } else {
-                                Image(systemName: "plus").font(.system(size: 24, weight: .bold)).foregroundStyle(Flat.ink.opacity(0.35)).frame(width: 84, height: 84)
-                                    .background(Circle().strokeBorder(Flat.ink.opacity(0.22), style: StrokeStyle(lineWidth: 2, dash: [6, 6])))
-                            }
-                            Text(i == 0 ? Pref.nickname : "空位").font(.system(size: 14, weight: .bold)).foregroundStyle(i == 0 ? Flat.ink : Flat.sub)
-                        }
-                    }
-                }
-                VStack(spacing: 6) {
-                    Text("联机还在做，暂时不能用").font(.system(size: 19, weight: .heavy))
-                    Text("做好以后，把这三个位子换成你的朋友，同一张桌子、同一副牌。").font(.system(size: 14)).foregroundStyle(Flat.sub)
-                }
-                Button(action: onPractice) { Text("先跟王叔他们打一局").font(.system(size: 16, weight: .bold)).padding(.horizontal, 28).frame(height: 48) }
-                    .buttonStyle(FlatButtonStyle(fill: Flat.ink, fg: .white, radius: 24))
-            }
-        }
-    }
-}
-
 struct RulesPanel: View {
     var onClose: () -> Void
     @State private var pick: VariantID = Pref.lastVariant ?? .sichuanBloodBattle

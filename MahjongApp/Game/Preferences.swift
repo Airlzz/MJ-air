@@ -6,7 +6,7 @@ enum Pref {
     static let defaults: [String: Any] = [
         "sfxOn": true, "voiceOn": true, "ambientOn": true,
         "sfxVolume": 0.9, "voiceVolume": 0.9, "ambientVolume": 0.5,
-        "dialect": "auto", "quality": 1, "pace": 1, "oneTap": false, "showWaits": true, "haptics": true, "nickname": "我", "handWash": false,
+        "dialect": "auto", "pace": 1, "oneTap": false, "showWaits": true, "haptics": true, "nickname": "我", "chatter": true, "renderWidth": 0, "frameRate": 60, "coolDown": true, "handWash": false,
     ]
     static func register() { UserDefaults.standard.register(defaults: defaults) }
     static var d: UserDefaults { .standard }

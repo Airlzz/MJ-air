@@ -1,6 +1,6 @@
-# 空壳麻将（v0.3）
+# 空壳麻将（v0.7）
 
-iPhone 原生 3D 麻将：真实棋牌室场景 + 地方规则引擎 + 会防守的 AI。现在是单机（你 + 3 个 AI），规则引擎已按“以后上服务器、四个真人联网”的方式设计。
+iPhone 原生 3D 麻将：真实棋牌室场景 + 地方规则引擎 + 会防守的 AI。单机打 3 个 AI，也能连同一个 Wi-Fi 里的服务器，用房号跟真人同桌。
 
 ## 运行
 
@@ -161,3 +161,20 @@ python3 Tools/room/make_felt.py MahjongApp/Room                               # 
 - **动作** `Scene/Choreography.swift`：出牌 10 种、摸牌 7 种，按“抽牌堆”轮换，抽完才重洗；所有人真的一张张理牌。`RealCharacter.setAim` 让身子提前探过去，手没碰到牌之前牌不会动。
 - **隐私**：没亮出来的牌，牌面材质是空白的，不是“转过去看不见”；镜头也限制在绕不到别人牌前面的范围；没胡的人把牌扣着推倒。
 - 调试：`MJ_WASH=1`、`MJ_DISCARD=0…9`、`MJ_DRAW=0…6` 固定手法，`MJ_REACH=1` 打印手和牌的差距，`MJ_STOPREADY=1` 托管到能报听就停。
+
+## 联机、画质和真人感语音（v0.7）
+
+**开服务器**（Mac 上，手机和 Mac 在同一个 Wi-Fi）：
+
+```bash
+cd MahjongServer && swift run -c release mahjong-server
+```
+
+游戏里点“好友同桌”会自动找到它；找不到就按终端打印的地址手动填。开一桌拿 6 位房号，朋友输房号入座，人不够电脑补。
+
+- 服务器说了算：`MahjongServer/Sources/RoomKit/Room.swift` 跑规则引擎，客户端只收自己该看见的。`MahjongCore/Net.swift` 的 `SeatLens` 把没亮的牌换成“未知牌”，编号每局打乱，抓包也看不出别人的牌。
+- 掉线电脑代打，回来接着打；App 被杀掉重开也会回到原桌。超时自动出牌。
+- 测试：`cd MahjongServer && swift test`。目前只有局域网，没有账号，也没有加密，不要直接放到公网。
+- **画面** `Scene/Stage.swift`：自己用 `RealityRenderer` + `CADisplayLink` 驱动，分辨率 720P/1080P/原生/4K，帧率 30/60/120（以屏幕上限为准）。ARView 的帧率开关实测无效，不要换回去。发热时自动降档。
+- **声音包** `MahjongApp/Voice/`：7 种普通话 + 2 种粤语，每包 67 句，也能自己录。台词在 `lines.json`。重新生成用 `Tools/voice/`（普通话 Kokoro-82M-v1.1-zh，粤语 CosyVoice-300M-SFT，模型放 `ThirdParty/Voice/`，不进仓库）。都是 AI 合成的声音，不是真人录音。
+- 调试：`MJ_ONLINE=create:玩法|join:房号文件`、`MJ_CODE`、`MJ_NEED`、`MJ_NETBOT=1`、`MJ_NETLOSE=第几条`（故意丢消息）、`MJ_SERVER=地址`、`MJ_SOAK=秒`（反复离桌）、`MJ_LOG=文件`、`MJ_FPS=1`。

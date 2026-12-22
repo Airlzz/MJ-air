@@ -59,7 +59,7 @@ public struct WinContext: Sendable {
 }
 
 /// 计分结果。
-public struct WinEvaluation: Sendable, Hashable {
+public struct WinEvaluation: Sendable, Hashable, Codable {
     public var items: [FanItem]
     public var totalFan: Int
     /// 封顶后的番数。

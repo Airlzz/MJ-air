@@ -108,7 +108,7 @@ extension TableScene {
         } else {
             coverSettled = animator.time
             camera.transform = goal
-            camera.camera.fieldOfViewInDegrees = Self.coverFov
+            camera.camera.fieldOfViewInDegrees = fitted(Self.coverFov)
             setBackdrop(to)
             signs[seat]?.components.set(OpacityComponent(opacity: 1))
         }

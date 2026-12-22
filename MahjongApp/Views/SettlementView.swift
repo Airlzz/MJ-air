@@ -11,7 +11,7 @@ struct SettlementView: View {
 
     var body: some View {
         ZStack {
-            Color.black.opacity(0.55).ignoresSafeArea()
+            Color.black.opacity(0.55).padding(-400).ignoresSafeArea()
             VStack(spacing: 12) {
                 Word(name: result.isExhaustiveDraw ? "draw" : "settle", height: 36).accessibilityHidden(false).accessibilityLabel(result.isExhaustiveDraw ? "流局" : "本局结算")
                 ScrollView(.vertical, showsIndicators: false) {

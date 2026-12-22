@@ -28,7 +28,7 @@ final class Animator {
     var speed: Double = 1
 
     func update(_ dt: TimeInterval) {
-        time += dt * speed
+        time += min(dt, 0.12) * speed          // 从后台回来那一帧间隔很长，别让动画跳过去
         var finished: [ObjectIdentifier] = []
         for (key, tw) in tweens {
             let raw = tw.duration <= 0 ? 1 : (time - tw.start) / tw.duration
@@ -102,6 +102,11 @@ final class Animator {
         }
         tweens[key] = Tween(entity: entity, from: entity.transform, to: target, start: time + delay,
                             duration: duration, arc: arc, bow: bow, ease: ease, continuation: continuation, onLand: onLand)
+    }
+
+    /// 停在原地，不再动。
+    func stop(_ entity: Entity) {
+        if let old = tweens.removeValue(forKey: ObjectIdentifier(entity)) { old.continuation?.resume() }
     }
 
     /// 自定义逐帧动画，返回 false 时结束。

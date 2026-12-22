@@ -13,8 +13,11 @@ targets:
     platform: iOS
     sources:
       - path: MahjongApp
-        excludes: ["Characters", "Characters/**"]
+        excludes: ["Characters", "Characters/**", "Voice", "Voice/**"]
       - path: MahjongApp/Characters
+        type: folder
+        buildPhase: resources
+      - path: MahjongApp/Voice
         type: folder
         buildPhase: resources
     info:
@@ -22,6 +25,12 @@ targets:
       properties:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDevelopmentRegion: zh-Hans
+        CFBundleLocalizations: [zh-Hans]
+        CADisableMinimumFrameDurationOnPhone: true
+        NSLocalNetworkUsageDescription: 联机时用来找同一个 Wi-Fi 下的麻将服务器。
+        NSBonjourServices: [_kongke-mj._tcp]
+        NSMicrophoneUsageDescription: 录你自己的报牌声音，只存在这台设备上。
         UILaunchScreen:
           UIColorName: Launch
     dependencies:
@@ -34,9 +43,10 @@ targets:
         INFOPLIST_KEY_CFBundleDisplayName: 空壳麻将
         INFOPLIST_KEY_UIStatusBarHidden: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
-        TARGETED_DEVICE_FAMILY: "1"
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+        TARGETED_DEVICE_FAMILY: "1,2"
         SWIFT_VERSION: "5.0"
-        MARKETING_VERSION: "0.6"
+        MARKETING_VERSION: "0.7"
         CURRENT_PROJECT_VERSION: "1"
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: M7W4LJD8J7

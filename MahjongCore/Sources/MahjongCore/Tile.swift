@@ -29,7 +29,7 @@ public struct TileKind: Hashable, Comparable, Codable, Sendable, CustomStringCon
     public let index: Int
 
     public init(_ index: Int) {
-        precondition(index >= 0 && index < TileKind.count, "非法牌编号 \(index)")
+        precondition(index >= 0 && index <= TileKind.count, "非法牌编号 \(index)")
         self.index = index
     }
 
@@ -45,6 +45,9 @@ public struct TileKind: Hashable, Comparable, Codable, Sendable, CustomStringCon
     }
 
     public static let count = 42
+    /// 联机时别人扣着的牌：只知道有这么一张，不知道是什么。
+    public static let hidden = TileKind(count)
+    public var isHidden: Bool { index == TileKind.count }
     /// 不含花牌的种类数（计算向听、胡牌用）。
     public static let playableCount = 34
 
@@ -110,7 +113,7 @@ public struct TileKind: Hashable, Comparable, Codable, Sendable, CustomStringCon
         case .tong: return Self.numerals[rank - 1] + "筒"
         case .wind: return Self.windNames[rank - 1]
         case .dragon: return Self.dragonNames[rank - 1]
-        case .flower: return Self.flowerNames[rank - 1]
+        case .flower: return isHidden ? "" : Self.flowerNames[rank - 1]
         }
     }
 

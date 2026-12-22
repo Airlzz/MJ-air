@@ -63,6 +63,18 @@ struct HUDView: View {
                         .background(RoundedRectangle(cornerRadius: 10).fill(.black.opacity(0.55)))
                 }
 
+                if let until = controller.askUntil {
+                    TimelineView(.periodic(from: .now, by: 1)) { t in
+                        let left = max(0, Int(until.timeIntervalSince(t.date).rounded(.up)))
+                        Text("\(left)").font(.system(size: 22, weight: .black)).monospacedDigit()
+                            .foregroundStyle(left <= 5 ? Color.white : Paint.ink).frame(width: 46, height: 46)
+                            .background(Circle().fill(left <= 5 ? Paint.red : Paint.tile))
+                            .accessibilityLabel("还剩 \(left) 秒")
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing).padding(.trailing, 24).padding(.bottom, 112)
+                    .allowsHitTesting(false)
+                }
+
                 actionArea
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                     .padding(.trailing, 24)
@@ -126,6 +138,13 @@ struct HUDView: View {
             Button { controller.setAutoPlay(!controller.autoPlay) } label: {
                 pill(controller.autoPlay ? "托管中" : "托管", systemImage: controller.autoPlay ? "bolt.fill" : "bolt", active: controller.autoPlay)
             }
+            if controller.link != nil {
+                Menu {
+                    ForEach(["c_hurry1", "c_hurry2", "c_good1", "c_good2", "c_bad1", "c_lose1", "c_win1"], id: \.self) { k in
+                        Button(VoiceLine.table[k]?.zh ?? k) { controller.shout(k) }
+                    }
+                } label: { pill("说话", systemImage: "bubble.left.fill") }
+            }
             Button(action: onSettings) { pill("设置", systemImage: "gearshape.fill") }
             Button(action: onExit) { pill("离桌", systemImage: "rectangle.portrait.and.arrow.right") }
         }
@@ -134,11 +153,14 @@ struct HUDView: View {
     }
 
     func pill(_ text: String, systemImage: String, active: Bool = false) -> some View {
-        Label(text, systemImage: systemImage)
-            .font(.system(size: 13, weight: .semibold))
-            .padding(.horizontal, 12).padding(.vertical, 8)
+        // 只有托管带字（要看得出开没开），别的用图标，给名牌让地方
+        Group { if text.hasPrefix("托管") { Label(text, systemImage: systemImage) } else { Image(systemName: systemImage).frame(width: 20) } }
+            .font(.system(size: text.hasPrefix("托管") ? 13 : 15, weight: .semibold))
+            .frame(minHeight: 20)
+            .padding(.horizontal, 12).padding(.vertical, 9)
             .background(Capsule().fill(active ? gold.opacity(0.85) : Color.black.opacity(0.45)))
             .foregroundStyle(active ? .black : .white)
+            .accessibilityLabel(text)
     }
 
     // MARK: 座位信息

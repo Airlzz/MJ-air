@@ -1,4 +1,5 @@
 import RealityKit
+import Combine
 import SwiftUI
 import UIKit
 import MahjongCore
@@ -40,7 +41,6 @@ final class TableScene {
     let factory = TileFactory()
     let camera = PerspectiveCamera()
     private(set) var room: RoomBuilder.Handles?
-    private var subscription: EventSubscription?
 
     private(set) var entities: [Int: Entity] = [:]
     private(set) var tiles: [Int: Tile] = [:]
@@ -50,7 +50,7 @@ final class TableScene {
     var seats = Array(repeating: SeatModel(), count: 4) { didSet { facesDirty = true } }
     var horses: [Tile] = [] { didSet { facesDirty = true } }
     var facesDirty = true
-    private var shownFaces: Set<Int> = []
+    private(set) var shownFaces: [Int: TileKind] = [:]
     var horseHits: Set<Int> = []
     var humanSeat = 0
     var selected: Int?
@@ -77,6 +77,7 @@ final class TableScene {
     var lobbyTicket = 0
     var coverSettled: TimeInterval = 0
     var fovGoal: Float = 48
+    weak var view: StageView?
     // 手搓桌（见 HandWash.swift）
     private(set) var handTable = false
     var washing = false
@@ -114,9 +115,12 @@ final class TableScene {
 
     // MARK: - 搭建
 
-    /// 画质：省电时关掉抗锯齿。
-    func applyQuality(_ content: inout RealityViewCameraContent, fine: Bool) {
-        content.renderingEffects.antialiasing = fine ? .multisample4X : .none
+    /// 镜头是按手机横屏（约 2.17:1）调的。屏幕没那么宽（iPad、折叠屏）就把视野放大，左右看到的跟手机一样多。
+    func fitted(_ fov: Float) -> Float {
+        let b = view?.bounds.size ?? .zero
+        guard b.height > 1 else { return fov }
+        let need = max(1, 2.0 / Float(b.width / b.height))
+        return min(105, 2 * atan(tan(fov * .pi / 360) * pow(need, 0.86)) * 180 / .pi)
     }
 
     func setHomeMode() {
@@ -124,21 +128,17 @@ final class TableScene {
         fovGoal = Self.coverFov
     }
 
-    func setup(content: inout RealityViewCameraContent) {
-        content.camera = .virtual
+    /// 接到显示层上（见 Stage.swift）。
+    func attach(to view: StageView) {
         root.addChild(tilesRoot)
         camera.camera.fieldOfViewInDegrees = 48
         camera.camera.near = 0.02
         camera.camera.far = 30
         root.addChild(camera)
-        content.add(root)
-        content.renderingEffects.antialiasing = .multisample4X
-
-        subscription = content.subscribe(to: SceneEvents.Update.self) { [weak self] event in
-            MainActor.assumeIsolated {
-                self?.animator.update(event.deltaTime)
-                self?.countFrame(event.deltaTime)
-            }
+        view.show(root, camera: camera)
+        view.onFrame = { [weak self] dt in
+            self?.animator.update(dt)
+            self?.countFrame(dt)
         }
         applyCamera(.seat, animated: false)
     }
@@ -152,7 +152,7 @@ final class TableScene {
         if dt > 1.0 / 45 { slow += 1 }
         if frameTime >= 10 {
             let heat = ["正常", "温热", "偏热", "过热"][min(3, ProcessInfo.processInfo.thermalState.rawValue)]
-            print(String(format: "MJ fps %.1f worst %.0fms slow %d people %.2fms heat %@", Double(frames) / frameTime, worst * 1000, slow, bodyCost / Double(frames) * 1000, heat))
+            debugLog(String(format: "MJ fps %.1f 画布 %.0fx%.0f worst %.0fms slow %d people %.2fms heat %@", Double(frames) / frameTime, view?.pixels.width ?? 0, view?.pixels.height ?? 0, worst * 1000, slow, bodyCost / Double(frames) * 1000, heat))
             frames = 0; frameTime = 0; worst = 0; bodyCost = 0; slow = 0
         }
     }
@@ -204,8 +204,8 @@ final class TableScene {
             let t0 = self.logFrames ? CFAbsoluteTimeGetCurrent() : 0
             for c in self.characters { c.update(dt: dt) }
             if self.logFrames { self.bodyCost += CFAbsoluteTimeGetCurrent() - t0 }
-            let fov = self.camera.camera.fieldOfViewInDegrees
-            if abs(fov - self.fovGoal) > 0.02 { self.camera.camera.fieldOfViewInDegrees = fov + (self.fovGoal - fov) * min(1, dt * 4.5) }
+            let fov = self.camera.camera.fieldOfViewInDegrees, goal = self.fitted(self.fovGoal)
+            if abs(fov - goal) > 0.02 { self.camera.camera.fieldOfViewInDegrees = fov + (goal - fov) * min(1, dt * 4.5) }
             self.refreshFaces()
             self.fidget(now)
             return true
@@ -226,10 +226,13 @@ final class TableScene {
     /// 为一套牌建实体（每种玩法的牌数不同）。
     func prepareTiles(_ allTiles: [Tile]) async {
         await factory.prepareFaces(kinds: Array(Set(allTiles.map(\.kind))))
-        for e in entities.values { e.removeFromParent() }
+        // 上一桌（或者主页）的牌还在动画里：停掉，座位清空，不然会去挪新牌
+        for s in 0..<4 where s < characters.count { settle(s) }
+        seats = Array(repeating: SeatModel(), count: 4)
+        for e in entities.values { animator.stop(e); e.removeFromParent() }
         entities = [:]
         tiles = [:]
-        shownFaces = []
+        shownFaces = [:]
         facesDirty = true
         for t in allTiles {
             let e = factory.makeTile(t)
@@ -239,6 +242,75 @@ final class TableScene {
             entities[t.id] = e
             tiles[t.id] = t
         }
+    }
+
+    // MARK: - 联机：牌面是服务器一张张告诉我们的
+
+    /// 新一局：所有牌都不知道是什么。
+    func forgetFaces() {
+        for id in tiles.keys { tiles[id] = Tile(id: id, kind: .hidden) }
+        facesDirty = true
+    }
+    func learn(_ known: [Tile]) {
+        guard !known.isEmpty else { return }
+        for t in known { tiles[t.id] = t }
+        func fix(_ t: Tile) -> Tile { tiles[t.id] ?? t }
+        for s in 0..<4 {
+            seats[s].hand = seats[s].hand.map(fix)
+            seats[s].drawn = seats[s].drawn.map(fix)
+        }
+        facesDirty = true
+    }
+    /// 断线重连：直接把整桌摆成现在的样子。
+    /// 点到了哪张牌：从屏幕射一条线，看穿过谁的盒子，取最近的。
+    func tile(at p: CGPoint) -> Int? {
+        guard let ray = view?.ray(at: p) else { return nil }
+        let mine = seats[humanSeat].hand + (seats[humanSeat].drawn.map { [$0] } ?? [])
+        var best: (Int, Float)?
+        for t in mine {
+            guard let e = entities[t.id], e.isEnabled else { continue }
+            let o = e.convert(position: ray.origin, from: nil), d = e.convert(direction: ray.direction, from: nil), b = e.visualBounds(relativeTo: e)
+            // 稍微放大一点，好点
+            let lo = (b.min - 0.0015 - o) / d, hi = (b.max + 0.0015 - o) / d
+            let near = simd_reduce_max(simd_min(lo, hi)), far = simd_reduce_min(simd_max(lo, hi))
+            if near <= far, far > 0, near < best?.1 ?? .infinity { best = (t.id, near) }
+        }
+        return best?.0
+    }
+
+    func restore(_ t: TableSnapshot) {
+        for s in 0..<4 { settle(s) }
+        seats = Array(repeating: SeatModel(), count: 4)
+        for e in entities.values { animator.stop(e) }
+        drawnOnTop = []; sideways = []; horses = []; horseHits = []; selected = nil; raised = []; discardPlacement = [:]
+        for c in Array(sticks.children) { c.removeFromParent() }
+        forgetFaces()
+        buildWall(tiles: t.start.wallTiles, dealer: t.start.dealer, dice: t.start.dice)
+        let left = Set(t.wallLeft)
+        for x in t.start.wallTiles {
+            guard let e = entities[x.id], var tr = wallTransforms[x.id] else { continue }
+            if !left.contains(x.id) { tr.translation.y = Dim.tableY - 0.2 }
+            e.transform = tr
+        }
+        var known: [Tile] = t.indicators
+        for m in t.seats {
+            known += m.hand; known += m.discards; known += m.flowers; known += m.winTiles
+            if let d = m.drawn { known.append(d) }
+            for x in m.melds { known += x.tiles }
+        }
+        learn(known.filter { !$0.kind.isHidden })
+        openIDs = Set(t.indicators.map(\.id))
+        for x in t.indicators { if let e = entities[x.id], let w = wallTransforms[x.id] { e.transform = Transform(rotation: w.rotation * Self.faceDown.inverse * Self.faceUp, translation: w.translation) } }
+        for (s, m) in t.seats.enumerated() {
+            var x = SeatModel()
+            x.hand = m.hand; x.drawn = m.drawn; x.melds = m.melds; x.flowers = m.flowers; x.winTiles = m.winTiles
+            for (k, d) in m.discards.enumerated() { discardPlacement[d.id] = placeDiscard(seat: s, index: k) }
+            x.discards = m.discards
+            seats[s] = x
+            for (id, tr) in targets(for: s) { entities[id]?.transform = tr }
+        }
+        wildKind = t.wildKind
+        applyCamera(cameraMode)
     }
 
     // MARK: - 谁能看见哪张牌
@@ -254,10 +326,13 @@ final class TableScene {
             show.formUnion(open.map(\.id))
             if m.revealed && !m.folded { show.formUnion(m.melds.flatMap { $0.tiles.map(\.id) }) }
         }
-        for id in show.symmetricDifference(shownFaces) {
-            if let e = entities[id] { factory.setFace(e, show.contains(id) ? tiles[id]?.kind : nil) }
+        // 连牌面一起比：联机时同一个编号换一局就是另一张牌
+        var now: [Int: TileKind] = [:]
+        for id in show { if let k = tiles[id]?.kind, !k.isHidden { now[id] = k } }
+        for id in Set(now.keys).union(shownFaces.keys) where now[id] != shownFaces[id] {
+            if let e = entities[id] { factory.setFace(e, now[id]) }
         }
-        shownFaces = show
+        shownFaces = now
     }
 
     // MARK: - 坐标换算
@@ -293,7 +368,19 @@ final class TableScene {
     // MARK: - 牌墙
 
     /// 按骰子点数开门：从庄家起逆时针数到第 n 家，从他牌墙右端数 n 墩处开始摸。
+    /// 调试：牌墙应该只从头尾两端变少，返回中间不该缺的位置。
+    func wallHoles() -> [Int] {
+        let here = wallOrder.map { id -> Bool in
+            guard let e = entities[id], let w = wallTransforms[id] else { return false }
+            return simd_length(e.position - w.translation) < 0.012
+        }
+        guard let a = here.firstIndex(of: true), let z = here.lastIndex(of: true) else { return [] }
+        return (a...z).filter { !here[$0] && $0 > a + 1 && $0 < z - 2 }
+    }
+    private(set) var wallOrder: [Int] = []
+
     func buildWall(tiles wallTiles: [Tile], dealer: Int, dice: [Int]) {
+        wallOrder = wallTiles.map(\.id)
         let S = (wallTiles.count + 1) / 2
         let sideOrder = [0, 3, 2, 1]   // 摸牌方向（顺时针）经过的座位顺序
         var counts = [Int](repeating: S / 4, count: 4)
@@ -620,14 +707,6 @@ final class TableScene {
         layout(humanSeat, duration: 0.12)
     }
 
-    func tileID(from entity: Entity) -> Int? {
-        var e: Entity? = entity
-        while let cur = e {
-            if cur.name.hasPrefix("tile-"), let id = Int(cur.name.dropFirst(5)) { return id }
-            e = cur.parent
-        }
-        return nil
-    }
 
     func isInHumanHand(_ id: Int) -> Bool {
         let m = seats[humanSeat]
@@ -642,11 +721,14 @@ final class TableScene {
     func cameraTransform(_ mode: CameraMode) -> Transform {
         if let d = Self.debugCamera { fovGoal = d.1; return d.0 }
         let top = Dim.tableY
+        // 屏幕偏方或竖着时上下看得更多：镜头抬起来一点，多出来的给上面，别看到自己的身子
+        let more = (fitted(mode == .lookUp ? 64 : 48) - (mode == .lookUp ? 64 : 48)) * .pi / 180 / 2 * 0.80
+        func tall(_ t: Transform) -> Transform { var x = t; x.rotation = t.rotation * simd_quatf(angle: more, axis: [1, 0, 0]); return x }
         switch mode {
         case .seat:
-            return Self.look(from: [0, top + 0.37, 0.67], at: [0, top - 0.01, 0.10])
+            return tall(Self.look(from: [0, top + 0.37, 0.67], at: [0, top - 0.01, 0.10]))
         case .lookUp:
-            return Self.look(from: [0, top + 0.54, 0.72], at: [0, top - 0.005, -0.20])
+            return tall(Self.look(from: [0, top + 0.54, 0.72], at: [0, top - 0.005, -0.20]))
         case .overhead:
             return Self.look(from: [0, top + 1.16, 0.30], at: [0, top, 0.02])
         case .cinematic:
@@ -711,6 +793,11 @@ final class TableScene {
         } else {
             camera.transform = tr
         }
+    }
+
+    func refit() {
+        guard !showcaseOn, !washing else { return }
+        applyCamera(cameraMode)
     }
 
     func orbit(dx: Float, dy: Float) {

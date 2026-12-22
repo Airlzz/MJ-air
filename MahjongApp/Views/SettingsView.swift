@@ -19,13 +19,21 @@ struct SettingsPanel: View {
     @AppStorage("oneTap") private var oneTap = false
     @AppStorage("showWaits") private var showWaits = true
     @AppStorage("haptics") private var haptics = true
-    @AppStorage("quality") private var quality = 1
+    @AppStorage("renderWidth") private var renderWidth = 0
+    @AppStorage("frameRate") private var frameRate = 60
+    @AppStorage("coolDown") private var coolDown = true
+    @AppStorage("chatter") private var chatter = true
+    @State private var recordingVoice = false
     @AppStorage("cameraMode") private var cameraMode = CameraMode.lookUp.rawValue
     @State private var asking = false
 
     private var snapshot: String { "\(sfxOn)\(voiceOn)\(ambientOn)\(sfxVolume)\(voiceVolume)\(ambientVolume)\(dialect)\(pace)" }
 
     var body: some View {
+        if recordingVoice { RecordVoiceView { recordingVoice = false; onChange() } } else { main }
+    }
+
+    private var main: some View {
         Sheet(title: "设置", onClose: onClose) {
             HStack(alignment: .top, spacing: 22) {
                 VStack(spacing: 4) {
@@ -55,9 +63,11 @@ struct SettingsPanel: View {
     @ViewBuilder private var page: some View {
         switch tab {
         case .sound:
+            VoicePicker(onRecord: { recordingVoice = true }, onChange: onChange)
             volume("牌声", "出牌、骰子、洗牌机", $sfxOn, $sfxVolume)
             volume("报牌", "碰、杠、胡和牌名", $voiceOn, $voiceVolume)
             volume("环境", "棋牌室里远处的动静", $ambientOn, $ambientVolume)
+            line("牌友闲聊", "等久了催你，赢了会得意") { flip($chatter, "牌友闲聊") }
             line("口音", "跟玩法走：广东、港式说粤语，台湾用台湾腔") { Choice(options: [("auto", "跟玩法走"), ("zh-CN", "普通话"), ("zh-HK", "粤语")], pick: $dialect) }
         case .table:
             line("洗牌", handWash ? "木桌，四个人一起搓，骰子用手抛" : "自动麻将机") { Choice(options: [(false, "自动洗牌"), (true, "手搓洗牌")], pick: $handWash) }
@@ -67,7 +77,9 @@ struct SettingsPanel: View {
             line("震动", "轮到你出牌时震一下") { flip($haptics, "震动") }
         case .view:
             line("坐下后的视角", "牌局里右上角也能换") { Choice(options: [(CameraMode.lookUp.rawValue, "抬头"), (CameraMode.seat.rawValue, "低头看牌"), (CameraMode.overhead.rawValue, "俯视"), (CameraMode.cinematic.rawValue, "侧位")], pick: $cameraMode) }
-            line("画质", quality == 1 ? "边缘更干净，耗电多一点" : "边缘会有锯齿，更省电") { Choice(options: [(1, "精细"), (0, "省电")], pick: $quality) }
+            line("分辨率", resolutionNote) { Choice(options: Graphics.widths, pick: $renderWidth) }
+            line("帧率", frameRate > Graphics.maxRate ? "这台设备的屏幕最高 \(Graphics.maxRate) 帧，会按 \(Graphics.maxRate) 帧显示" : "越高越顺，也越费电") { Choice(options: Graphics.rates, pick: $frameRate) }
+            line("发热时自动降档", "机身烫了先降分辨率和帧率，凉下来再恢复") { flip($coolDown, "发热时自动降档") }
         case .about:
             VStack(alignment: .leading, spacing: 6) {
                 Text("空壳麻将 \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")").font(.system(size: 20, weight: .black))
@@ -82,10 +94,20 @@ struct SettingsPanel: View {
         }
     }
 
+    private var resolutionNote: String {
+        switch renderWidth {
+        case 3840: return frameRate == 120 ? "3840 像素宽。4K 加 120 帧非常费电，机身会明显发热" : "3840 像素宽，比屏幕还细，边缘最干净，费电"
+        case 1280: return "1280 像素宽，最省电"
+        case 1920: return "1920 像素宽，看着差不多，省电不少"
+        default: return "跟屏幕一样细"
+        }
+    }
+
     private var credits: String {
         "王叔：“Indian Man in suit”，作者 Nodeaxis Interactive，CC BY 4.0（有改动：换算表情骨骼、调整西装颜色）。sketchfab.com/3d-models/indian-man-in-suit-985dd9756d89464b9380414b5b12d8aa\n\n"
         + (TableScene.hasBeard ? "阿强的头：“Man base mesh”，作者 BlakkMato，CC BY 4.0（有改动：只取头部，接到生成的身体上）。sketchfab.com/3d-models/man-base-mesh-a870a28384fb428da535b6a816fea73e\n\n" : "")
         + "本家的头：“Lolipop women”，李姐的头：“Japan Women in swimwear”，作者 YØD，CC BY 4.0（有改动：只取头部，去掉棒棒糖，接到生成的身体上）。sketchfab.com/3d-models/477a0017d9ee4a2792176ef45f2b73cc　sketchfab.com/3d-models/7c430952faaa4b09801b13f13fbd989f\n\n"
+        + "人声：由 Kokoro-82M-v1.1-zh（hexgrad）和 CosyVoice-300M-SFT（FunAudioLLM）生成，均为 Apache License 2.0。\n\n"
         + "授权全文：creativecommons.org/licenses/by/4.0\n\n其余身体和衣服由 MakeHuman / MPFB 生成，素材为 CC0。"
     }
 

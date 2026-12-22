@@ -690,7 +690,7 @@ extension TableScene {
             seats[seat].hand.removeAll { $0.id == t.id }
             if seats[seat].drawn?.id == t.id { seats[seat].drawn = nil }
         }
-        if let i = seats[seat].melds.firstIndex(where: { $0.baseKind == meld.baseKind }) {
+        if !meld.isConcealed, let i = seats[seat].melds.firstIndex(where: { $0.baseKind == meld.baseKind }) {
             seats[seat].melds[i] = meld
         } else {
             seats[seat].melds.append(meld)
