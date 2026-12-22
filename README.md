@@ -141,10 +141,13 @@ python3 Tools/room/make_felt.py MahjongApp/Room                               # 
 重做：先 `blender -b --python Tools/align_girl.py -- <glb> <输出前缀>` 转正（五官像素坐标写在脚本里，只适用于这两个模型；粉发那位靠路径里含 lolipop 识别），再 `blender -b --python Tools/fuse_girl.py -- <data> <输出目录> <seat0_pink|seat2_yuki> <npz> <glb>`。合眼角度在 `RealCharacter.load` 里按人物设。
 换回：把 `ThirdParty/backup/seat0_me*`、`seat2_li*` 拷回 `MahjongApp/Characters`，并改 `TableScene.characterResources`。
 
-## 主页、开场和设置（v0.4）
+## 主页、个人主页和面板（v0.5）
 
 - 开场 `Views/SplashView.swift`：空壳出品、绝对精品、禁赌提示；后台同时搭场景。
-- 主页 `Scene/Lobby.swift`：“三缺一”，菜单是桌上的 3D 牌。主页和牌局共用一个 `TableScene`，入座和离桌不重新加载。
-- 面板 `Views/Panels.swift`、`Views/SettingsView.swift`，统一的牌和台呢样式在 `Views/Theme.swift`；设置项在 `Game/Preferences.swift`。
-- 菜单牌和标题字：`python3 Tools/make_menu.py`（需要“魏碑-简”字体）。
-- 调试：`MJ_PANEL=play|online|friends|record|rules|settings` 直接打开面板，`MJ_TAB=声音` 指定设置页签。
+- 主页是一间 3D 摄影棚（`Scene/Lobby.swift`）：纯色背景 + 墙上大字 + 一位牌友，中红、發绿、白板三种封面，左右滑换人，背景跟着变色。界面在 `Views/HomeView.swift`。主页和牌局共用一个 `TableScene`，入座时收起摄影棚、换回棋牌室，中间用同色幕布盖住。
+- 个人主页 `Views/ProfileView.swift`：筒子蓝封面，自己坐在桌前，昵称实时做成墙上的大字；右边是胡牌率、最近 20 局、常打的玩法、对局记录。
+- 样式在 `Views/Theme.swift`：桌上的东西（开场、出牌按钮、结算）用牌和台呢，桌外的页面用 `Flat` / `Sheet` / `Choice`。
+- 面板 `Views/Panels.swift`、`Views/SettingsView.swift`；设置项在 `Game/Preferences.swift`。
+- 墙上大字和开场字牌：`python3 Tools/make_menu.py`（需要系统字体“魏碑-简”“兰亭黑-简 特黑”）。头像 `UI/face_me.jpg` 是模拟器里用 `MJ_NOSIGN` + `MJ_CAM` 拍的。
+- 调试：`MJ_PANEL=home|play|online|friend|profile|rules|settings` 跳过开场直接打开，`MJ_COVER=1|2|3` 指定封面，`MJ_TAB=声音` 指定设置页签，`MJ_DEMO=1` 用假战绩看排版（只在模拟器），`MJ_FPS=1` 打印帧率。
+- 免费签名 7 天到期；到期前把 `~/Library/Developer/Xcode/UserData/Provisioning Profiles` 里本游戏那份移走再编译，才会换新的。

@@ -69,7 +69,7 @@ for v in bm.verts:
 print("JUNK", len(junk)); bmesh.ops.delete(bm, geom=junk, context="VERTS"); bm.to_mesh(hm); bm.free()
 
 # ── 脖子肤色 → 身体肤色
-c = co[F].mean(1); sel = (c[:, 2] < -.085) & (c[:, 2] > -.118) & (np.abs(c[:, 0]) < .03) & (c[:, 1] > .03) & (c[:, 1] < .09) & (fc[:, 0] > .5); cheek = (c[:, 1] < .01) & (np.abs(np.abs(c[:, 0]) - .045) < .012) & (np.abs(c[:, 2] + .04) < .012); neck_c = fc[sel]; tone = .5 * np.median(fc[sel], 0) + .5 * np.median(fc[cheek], 0)
+c = co[F].mean(1); sel = (c[:, 2] < -.085) & (c[:, 2] > -.118) & (np.abs(c[:, 0]) < .03) & (c[:, 1] > .03) & (c[:, 1] < .09) & (fc[:, 0] > .5); cheek = (c[:, 1] < .01) & (np.abs(np.abs(c[:, 0]) - .045) < .012) & (np.abs(c[:, 2] + .04) < .012); neck_c = fc[sel]; mixk = .5 if PINK else .15; tone = mixk * np.median(fc[sel], 0) + (1 - mixk) * np.median(fc[cheek], 0)
 base = mp.image_np(mp.diffuse_of(os.path.join(mp.DATA, "skins", PERSON["skin"], PERSON["skin"] + ".mhmat"))); b_ = base[1100:1700, 700:900, :3].reshape(-1, 3); PERSON["tone"] = tuple(float(x) for x in tone / np.median(b_, 0)); print("TONE", np.round(tone, 2), sel.sum())
 body, rig, parts = mp.build(NAME, PERSON); mp.TS.bake_targets(body); bpy.context.view_layer.update()
 MW = body.matrix_world; ep = [np.array(rig.matrix_world @ rig.data.bones[f"eye.{s}"].head_local) for s in "LR"]; org = (ep[0] + ep[1]) / 2 + np.array([0, -.008, 0]); print("EYES", org.round(3))
@@ -92,11 +92,15 @@ for i in np.where(isn)[0]:          # 沿水平方向从中轴往外射线，找
     f = (hv[i][2] - nb[0][2]) / (nb[1][2] - nb[0][2]); bc = nb[0] + (nb[1] - nb[0]) * f; dr = Vector((dv[0] / rad, dv[1] / rad, 0)); h = tree.ray_cast(Vector(bc), dr)
     rr = min(h[3], .075 if PINK else .085) if h[0] else .06
     q = Vector(bc) + dr * (rr + (.0022 if PINK else .0006 + .0024 * float(sm(C["cut"], C["cut"] + .02, l[2])))); high.data.vertices[i].co = Vector(hv[i]).lerp(q, float(t))
-if not PINK:                        # 脖子底边的颜色渐渐过渡到身体肤色
-    at_ = high.data.color_attributes["tint"].data; fk = np.where(co[F].mean(1)[:, 2] < -.10)[0]; kf = kdtree.KDTree(len(fk)); [kf.insert(Vector(co[F[i]].mean(0)), int(i)) for i in fk]; kf.balance()
-    for i in np.where(isn)[0]:
-        t = float(1 - sm(C["cut"] + .006, -.122, lv[i][2]))
-        if t > 0: loc = np.median([fc[j] for _, j, _ in kf.find_n(Vector(lv[i]), 40)], 0); at_[i].color = (*(1 + (np.clip(tone / loc, .6, 1.5) - 1) * t), 1)
+if not PINK:                        # 原模型的脖子比脸黄一截：从下巴底下开始，把皮肤（头发不动）调到跟脸颊、身体一个颜色
+    c_ = co[F].mean(1); at_ = high.data.color_attributes["tint"].data; skinf = (fc[:, 0] > .42) & (fc[:, 0] - fc[:, 2] > .05) & (fc[:, 0] - fc[:, 2] < .42) & (fc[:, 0] >= fc[:, 1]) & (fc[:, 1] > fc[:, 2] - .02)
+    allf = np.where(c_[:, 2] < -.07)[0]; ka = kdtree.KDTree(len(allf)); [ka.insert(Vector(c_[i]), int(i)) for i in allf]; ka.balance()
+    for i in np.where((lv[:, 2] < -.074) & (np.hypot(lv[:, 0] / .068, (lv[:, 1] - .10) / .075) < 1.5))[0]:
+        x, y, z = lv[i]; t = float((1 - sm(-.108, -.084, z + .35 * max(0, .03 - y))) * sm(-.012, .022, y + 3 * max(0, -.118 - z)))
+        if t <= 0: continue
+        nn = [j for _, j, _ in ka.find_n(Vector(lv[i]), 40)]; sk = [j for j in nn if skinf[j]]
+        if len(sk) < 24: continue
+        loc = np.median(fc[sk], 0); at_[int(i)].color = (*(1 + (np.clip(tone / loc, .7, 1.9) - 1) * t * min(1, (len(sk) - 24) / 10)), 1)
 # ── 减面：脸留细，头发减多
 low = high.copy(); low.data = high.data.copy(); low.name = "head"; bpy.context.scene.collection.objects.link(low); act(low); fl = lambda p: (lambda l: abs(l[0]) < .07 and l[1] < .03 and -.10 < l[2] < .045)(L(p.center))
 for p in low.data.polygons: p.use_smooth = True
@@ -178,6 +182,8 @@ for v in low.data.vertices:
     for a, q in w.items():
         if q > .004: (low.vertex_groups.get(a) or low.vertex_groups.new(name=a)).add([v.index], float(q), "REPLACE")
 low.modifiers.new("a", "ARMATURE").object = rig
+if not PINK:                         # 领口边上支出来的碎皮肤
+    bm = bmesh.new(); bm.from_mesh(low.data); bmesh.ops.delete(bm, geom=[v for v in bm.verts if (lambda l: -.175 < l[2] < -.118 and np.hypot(l[0], (l[1] - .09)) > .074 and abs(l[0]) > .055)(L(v.co)) and v.link_faces and all(f.material_index == 1 for f in v.link_faces)], context="VERTS"); bm.to_mesh(low.data); bm.free()
 # ── 去掉原来的头
 bm = bmesh.new(); bm.from_mesh(body.data); bmesh.ops.delete(bm, geom=[v for v in bm.verts if (MW @ v.co).z > org[2] + (-.118 if PINK else -.124) * S and abs((MW @ v.co).x) < .16], context="VERTS"); bm.to_mesh(body.data); bm.free()
 sz = parts["suit"]; SM = sz.matrix_world; SN = SM.to_3x3()              # 衣服肩颈处往外撑 4 毫米，给皮肤留余地

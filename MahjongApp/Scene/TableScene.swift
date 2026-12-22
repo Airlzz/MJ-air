@@ -66,15 +66,14 @@ final class TableScene {
         || Bundle.main.url(forResource: "seat3_beard", withExtension: "usdz") != nil
     static let characterResources = ["seat0_pink", "seat1_suit", "seat2_yuki", hasBeard ? "seat3_beard" : "seat3_qiang"]
     var showcaseOn = false
-    // 主页
-    let lobbyRoot = Entity()
-    var menuTiles: [LobbyMenu: Entity] = [:]
-    var menuRest: [LobbyMenu: Transform] = [:]
-    var titleTiles: [Entity] = []
-    var menuBusy = false
-    var focused: Int?
-    var focusEnded: TimeInterval = 0
+    // 主页的摄影棚（见 Lobby.swift）
+    let studio = Entity()
+    var backdrop: ModelEntity?
+    var backdropColor = Cover.all[2].wall
+    var signs: [Int: ModelEntity] = [:]
+    var cover = 2
     var lobbyTicket = 0
+    var coverSettled: TimeInterval = 0
     var fovGoal: Float = 48
     // 小动作：每个座位同一时间最多一个，正式动作一来就让路
     var gestures: [Task<Void, Never>?] = [nil, nil, nil, nil]
@@ -107,7 +106,7 @@ final class TableScene {
 
     func setHomeMode() {
         cameraMode = .lookUp
-        fovGoal = Self.homeFov
+        fovGoal = Self.coverFov
     }
 
     func setup(content: inout RealityViewCameraContent) {

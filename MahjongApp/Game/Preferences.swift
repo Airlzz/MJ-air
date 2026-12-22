@@ -47,6 +47,18 @@ final class PlayerRecord {
 
     private struct Saved: Codable { var hands, wins, selfDraws, best, bestFan: Int; var recent: [HandLog] }
     private init() {
+        #if targetEnvironment(simulator)
+        if ProcessInfo.processInfo.environment["MJ_DEMO"] != nil {       // 调试：看个人主页排版用的假数据，不存盘
+            var g = SystemRandomNumberGenerator()
+            let kinds: [VariantID] = [.hongzhong112, .hongzhong112, .hongzhong112, .sichuanBloodBattle, .sichuanBloodBattle, .guobiao]
+            recent = (0..<60).map { i in
+                let w = Int.random(in: 0..<10, using: &g) < 3, v = kinds.randomElement()!
+                return HandLog(date: .now.addingTimeInterval(Double(-i) * 1500), variant: v, delta: w ? [15, 30, 60, 120].randomElement()! : -[0, 5, 10, 20, 40].randomElement()!, won: w, selfDraw: w && Bool.random(), fan: w ? Int.random(in: 1...6) : 0, draw: false)
+            }
+            (hands, wins, selfDraws, best, bestFan) = (68, 19, 8, 120, 6)
+            return
+        }
+        #endif
         guard let data = UserDefaults.standard.data(forKey: "record"), let s = try? JSONDecoder().decode(Saved.self, from: data) else { return }
         (hands, wins, selfDraws, best, bestFan, recent) = (s.hands, s.wins, s.selfDraws, s.best, s.bestFan, s.recent)
     }
@@ -66,6 +78,13 @@ final class PlayerRecord {
     }
     func clear() { (hands, wins, selfDraws, best, bestFan, recent) = (0, 0, 0, 0, 0, []); save() }
     var winRate: String { hands == 0 ? "—" : "\(Int((Double(wins) / Double(hands) * 100).rounded()))%" }
+    /// 离下一个称号还差几局；到顶了是 nil。
+    var next: (title: String, left: Int, progress: Double)? {
+        let steps = [(0, "新来的"), (1, "生面孔"), (20, "熟客"), (100, "老牌友"), (300, "镇店之宝")]
+        guard let i = steps.firstIndex(where: { $0.0 > hands }) else { return nil }
+        let from = steps[i - 1].0
+        return (steps[i].1, steps[i].0 - hands, Double(hands - from) / Double(steps[i].0 - from))
+    }
     var title: String {
         switch hands { case 0: return "新来的"; case ..<20: return "生面孔"; case ..<100: return "熟客"; case ..<300: return "老牌友"; default: return "镇店之宝" }
     }

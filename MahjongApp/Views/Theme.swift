@@ -1,7 +1,7 @@
 import SwiftUI
 import MahjongCore
 
-/// 界面语言：所有面板都是一张铺好台呢的牌桌，所有按钮都是一张牌。
+/// 界面语言：桌上的东西（开场、出牌按钮、结算）像牌和台呢；桌外的页面（主页、个人主页、各个面板）是干净的纸面和大字。
 enum Paint {
     static let red = Color(red: 0.745, green: 0.10, blue: 0.204)        // 牌面三色漆
     static let green = Color(red: 0.086, green: 0.36, blue: 0.25)
@@ -89,54 +89,122 @@ struct Felt: View {
     }
 }
 
-/// 面板：一张俯视的牌桌，包边 + 台呢。
-struct TablePanel<Content: View>: View {
+/// 桌外页面的颜色：中红、發绿、筒蓝，加一张白纸。
+enum Flat {
+    static let ink = Color(red: 0.075, green: 0.085, blue: 0.10)
+    static let sub = ink.opacity(0.62)
+    static let line = ink.opacity(0.10)
+    static let paper = Color(red: 0.945, green: 0.95, blue: 0.94)
+    static let card = Color.white
+    static let red = Color(red: 0.890, green: 0.180, blue: 0.150)
+    static let green = Color(red: 0.035, green: 0.455, blue: 0.330)
+    static let blue = Color(red: 0.125, green: 0.275, blue: 0.780)
+}
+
+/// 平面按钮：按下去缩一点。
+struct FlatButtonStyle: ButtonStyle {
+    var fill: Color = Flat.card
+    var fg: Color = Flat.ink
+    var radius: CGFloat = 14
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(fg)
+            .background(RoundedRectangle(cornerRadius: radius, style: .continuous).fill(fill))
+            .contentShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+            .scaleEffect(configuration.isPressed ? 0.96 : 1)
+            .opacity(configuration.isPressed ? 0.88 : 1)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .onChange(of: configuration.isPressed) { _, down in if down { SoundEngine.shared.play(.clack, volume: 0.4) } }
+    }
+}
+extension ButtonStyle where Self == FlatButtonStyle {
+    static var flat: FlatButtonStyle { FlatButtonStyle() }
+    static var flatInk: FlatButtonStyle { FlatButtonStyle(fill: Flat.ink, fg: .white) }
+    static var flatRed: FlatButtonStyle { FlatButtonStyle(fill: Flat.red, fg: .white) }
+}
+
+/// 面板：一张白纸，标题大字，右上角关闭。
+struct Sheet<Content: View>: View {
     let title: String
-    let titleText: String
+    var back = false
     var onClose: () -> Void
     @ViewBuilder var content: Content
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Word(name: title, height: 34).accessibilityHidden(false).accessibilityLabel(titleText).accessibilityAddTraits(.isHeader)
+            HStack(spacing: 10) {
+                if back { close("chevron.left", "返回") }
+                Text(title).font(.system(size: 25, weight: .black)).accessibilityAddTraits(.isHeader)
                 Spacer()
-                Button(action: onClose) {
-                    Image(systemName: "xmark").font(.system(size: 14, weight: .black)).foregroundStyle(Paint.ink).frame(width: 34, height: 32)
-                }
-                .buttonStyle(TileButtonStyle(depth: 4, radius: 8))
-                .accessibilityLabel("关闭")
+                if !back { close("xmark", "关闭") }
             }
-            .padding(.leading, 20).padding(.trailing, 14).padding(.top, 10).padding(.bottom, 4)
+            .padding(.leading, 24).padding(.trailing, 16).padding(.top, 14).padding(.bottom, 8)
             content.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .foregroundStyle(Paint.tile)
-        .background(Felt())
-        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(.black.opacity(0.45), lineWidth: 2).blur(radius: 1))
-        .padding(8)
-        .background(RoundedRectangle(cornerRadius: 27, style: .continuous).fill(LinearGradient(colors: [Color(red: 0.90, green: 0.87, blue: 0.83), Paint.rim, Color(red: 0.60, green: 0.56, blue: 0.51)], startPoint: .top, endPoint: .bottom)))
-        .shadow(color: .black.opacity(0.5), radius: 24, y: 12)
-        .environment(\.colorScheme, .dark)
+        .foregroundStyle(Flat.ink)
+        .background(Flat.paper)
+        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .shadow(color: .black.opacity(0.28), radius: 30, y: 10)
+        .environment(\.colorScheme, .light)
+    }
+    private func close(_ icon: String, _ label: String) -> some View {
+        Button(action: onClose) { Image(systemName: icon).font(.system(size: 14, weight: .heavy)).frame(width: 40, height: 40) }
+            .buttonStyle(FlatButtonStyle(fill: Flat.ink.opacity(0.07), radius: 20))
+            .accessibilityLabel(label)
     }
 }
 
-/// 一排小牌里选一张：选中的抽高、刻红字。
-struct TileChoice<T: Hashable>: View {
+/// 几个里选一个。
+struct Choice<T: Hashable>: View {
     let options: [(T, String)]
     @Binding var pick: T
+    @Namespace private var ns
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 0) {
             ForEach(options, id: \.0) { o in
                 let on = o.0 == pick
-                Button { withAnimation(.spring(duration: 0.22)) { pick = o.0 } } label: {
-                    Text(o.1).font(.system(size: 14, weight: .bold)).foregroundStyle(on ? Color.white : Paint.ink)
-                        .padding(.horizontal, 12).frame(minWidth: 44, minHeight: 34)
+                Button { withAnimation(.spring(duration: 0.25)) { pick = o.0 }; SoundEngine.shared.play(.clack, volume: 0.35) } label: {
+                    Text(o.1).font(.system(size: 14, weight: .bold)).foregroundStyle(on ? Color.white : Flat.ink.opacity(0.75))
+                        .padding(.horizontal, 14).frame(minWidth: 46, minHeight: 38)
+                        .background { if on { Capsule().fill(Flat.ink).matchedGeometryEffect(id: "on", in: ns) } }
+                        .contentShape(Rectangle())
                 }
-                .buttonStyle(TileButtonStyle(depth: 4, radius: 7, face: on ? Paint.red : Paint.tile, edge: on ? Color(red: 0.44, green: 0.04, blue: 0.10) : Paint.tileEdge))
-                .offset(y: on ? -3 : 0)
+                .buttonStyle(.plain)
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
+        }
+        .padding(3)
+        .background(Capsule().fill(Flat.ink.opacity(0.07)))
+    }
+}
+
+/// 自己的头像（从游戏里的模型拍的）。
+struct Portrait: View {
+    var size: CGFloat
+    private static let image = (Bundle.main.url(forResource: "face_me", withExtension: "jpg") ?? Bundle.main.url(forResource: "face_me", withExtension: "jpg", subdirectory: "UI")).flatMap { UIImage(contentsOfFile: $0.path) }
+    var body: some View {
+        ZStack {
+            Flat.blue
+            if let i = Self.image { Image(uiImage: i).resizable().scaledToFill() }
+        }
+        .frame(width: size, height: size)
+        .clipShape(Circle())
+        .accessibilityHidden(true)
+    }
+}
+
+extension VariantID {
+    /// 主页和卡片上用的短名字。
+    var short: String {
+        switch self {
+        case .sichuanBloodBattle: return "四川血战"
+        case .hongzhong112: return "红中麻将"
+        case .guangdongTuidao136: return "推倒胡"
+        case .guangdong100: return "一百张"
+        case .cantoneseJiPing: return "鸡平胡"
+        case .hongKongOldStyle: return "港式麻将"
+        case .guobiao: return "国标麻将"
+        case .taiwan16: return "台湾十六张"
         }
     }
 }

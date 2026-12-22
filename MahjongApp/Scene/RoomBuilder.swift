@@ -60,6 +60,7 @@ enum RoomBuilder {
         m.faceCulling = .none              // 叶子、窗帘是单层面片
         return m
     }
+    static let shellName = "room-shell"
     static let bakedIntensity: Float = 2.35
 
     private static func live(_ kind: String) -> PhysicallyBasedMaterial {
@@ -136,6 +137,7 @@ enum RoomBuilder {
                 continue
             }
             assign(e, "")
+            if file == "room" { e.name = shellName }        // 主页的摄影棚里要把房间收起来，只留牌桌
             root.addChild(e)
             addReflection(of: e, to: root)
         }
@@ -178,7 +180,7 @@ enum RoomBuilder {
         }
         strip(mirror)
         let holder = Entity()
-        holder.name = "mirror"
+        holder.name = shellName
         holder.scale = [1, -1, 1]
         holder.addChild(mirror)
         root.addChild(holder)

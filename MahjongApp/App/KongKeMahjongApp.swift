@@ -15,7 +15,7 @@ struct KongKeMahjongApp: App {
     }
 }
 
-enum Panel: Equatable { case play, online, friends, record, rules, settings }
+enum Panel: Equatable { case play, online, friend, profile, rules, settings }
 
 /// 全程只有一间棋牌室：主页、牌局都在同一个 3D 场景里，换的只是镜头和上面那层界面。
 struct RootView: View {
@@ -24,8 +24,9 @@ struct RootView: View {
     @State private var panel: Panel?
     @State private var ready = false
     @State private var splash = true
-    @State private var leaving = false
-    @State private var friend = 1
+    @State private var curtain: Color?          // 入座、离桌时的幕布，用封面的颜色
+    @State private var friend = Int(ProcessInfo.processInfo.environment["MJ_COVER"] ?? "") ?? 2
+    @State private var variant = Pref.lastVariant ?? .sichuanBloodBattle
     @State private var lastDrag: CGSize = .zero
     @State private var lastMagnify: CGFloat = 1
     @AppStorage("quality") private var quality = 1
@@ -41,18 +42,25 @@ struct RootView: View {
                 scene.applyQuality(&content, fine: quality == 1)
             }
             .ignoresSafeArea()
-            .gesture(SpatialTapGesture().targetedToAnyEntity().onEnded { v in tap(v.entity) })
+            .gesture(SpatialTapGesture().targetedToAnyEntity().onEnded { v in
+                if let c = controller, let id = scene.tileID(from: v.entity) { c.tapTile(id) }
+            })
             .simultaneousGesture(
                 DragGesture(minimumDistance: 8)
                     .onChanged { v in
+                        guard controller != nil else { return }
                         scene.orbit(dx: Float(v.translation.width - lastDrag.width), dy: Float(v.translation.height - lastDrag.height))
                         lastDrag = v.translation
                     }
-                    .onEnded { _ in lastDrag = .zero }
+                    .onEnded { v in
+                        lastDrag = .zero
+                        if controller == nil, panel == nil, !splash, abs(v.translation.width) > 40 { turn(v.translation.width < 0 ? 1 : -1) }
+                    }
             )
             .simultaneousGesture(
                 MagnifyGesture()
                     .onChanged { v in
+                        guard controller != nil else { return }
                         scene.zoom(Float(v.magnification / lastMagnify))
                         lastMagnify = v.magnification
                     }
@@ -64,17 +72,16 @@ struct RootView: View {
                 HUDView(controller: c, onExit: leaveTable, onSettings: { panel = .settings })
                     .transition(.opacity)
             } else if ready, panel == nil {
-                HomeOverlay(onProfile: { panel = .settings })
+                HomeOverlay(seat: friend, variant: $variant, onTurn: turn,
+                            onStart: { sit(RuleOptions.apply(to: .preset(variant))) }, onOpen: open)
                     .transition(.opacity)
             }
 
             if let p = panel { panelView(p).transition(.opacity.combined(with: .scale(scale: 0.96))) }
 
-            if leaving {
-                Color.black.ignoresSafeArea().transition(.opacity)
-            }
+            if let curtain { curtain.ignoresSafeArea().transition(.opacity) }
             if splash {
-                SplashView(ready: ready, onLeave: { scene.raiseMenu() }) { splash = false }
+                SplashView(ready: ready, onLeave: { scene.showCover(friend, animated: false) }) { splash = false }
             }
         }
         .animation(.easeInOut(duration: 0.28), value: panel)
@@ -82,6 +89,7 @@ struct RootView: View {
         .background(Color.black)
         .task {
             SoundEngine.shared.start()
+            if env["MJ_FPS"] != nil { scene.logFrames = true }                    // 调试：主页也打印帧率
             if let v = env["MJ_PLAY"], let id = VariantID(rawValue: v) {          // 调试：直接开局
                 splash = false
                 await scene.buildRoom()
@@ -90,85 +98,77 @@ struct RootView: View {
             }
             try? await Task.sleep(for: .seconds(0.1))
             await scene.buildRoom()
+            scene.cover = friend
             await scene.startLobby()
             ready = true
             if let p = env["MJ_PANEL"] {                                          // 调试：直接打开某个面板
                 splash = false
-                scene.raiseMenu()
-                open(["play": .play, "online": .online, "friends": .friends, "record": .record, "rules": .rules, "settings": .settings][p] ?? .play)
-            }
-        }
-    }
-
-    private func tap(_ e: Entity) {
-        if let c = controller { if let id = scene.tileID(from: e) { c.tapTile(id) }; return }
-        guard panel == nil, !splash else { return }
-        Task {
-            guard let k = await scene.tapMenu(e.name) else { return }
-            switch k {
-            case .sit: quickStart()
-            case .play: open(.play)
-            case .online: open(.online)
-            case .friends: open(.friends)
-            case .record: open(.record)
-            case .rules: open(.rules)
-            case .settings: open(.settings)
+                if p == "home" { return }
+                open(["play": .play, "online": .online, "friend": .friend, "profile": .profile, "rules": .rules, "settings": .settings][p] ?? .play)
             }
         }
     }
 
     private func open(_ p: Panel) {
         panel = p
-        if p == .friends { friend = 1; scene.focus(1) }
+        if p == .profile { scene.showCover(0) }
     }
-
-    /// 打过就直接坐下开上次那种；没打过先去挑玩法。
-    private func quickStart() {
-        if let v = Pref.lastVariant { sit(RuleOptions.apply(to: .preset(v))) } else { open(.play) }
+    private func close() {
+        if panel == .profile { scene.showCover(friend) }
+        panel = nil
+    }
+    /// 换一位牌友当封面。
+    private func turn(_ d: Int) {
+        friend = (friend - 1 + d + 3) % 3 + 1
+        scene.showCover(friend)
+        SoundEngine.shared.play(.tileSlide, volume: 0.6)
     }
 
     private func sit(_ r: RuleSet) {
-        guard controller == nil else { return }
-        if env["MJ_PLAY"] == nil { Pref.lastVariant = r.variant }
-        panel = nil
-        scene.leaveLobby()
-        let c = GameController(rules: r, scene: scene)
-        controller = c
-        c.start()
+        guard controller == nil, curtain == nil else { return }
+        if env["MJ_PLAY"] == nil { Pref.lastVariant = r.variant; variant = r.variant }
         UIApplication.shared.isIdleTimerDisabled = true     // 打牌时不自动锁屏
+        withAnimation(.easeIn(duration: 0.28)) { curtain = Color(uiColor: Cover.all[friend].wall) }
+        Task {
+            try? await Task.sleep(for: .seconds(0.32))
+            panel = nil
+            scene.leaveLobby()
+            let c = GameController(rules: r, scene: scene)
+            controller = c
+            c.start()
+            try? await Task.sleep(for: .seconds(0.45))
+            withAnimation(.easeOut(duration: 0.45)) { curtain = nil }
+        }
     }
 
     private func leaveTable() {
-        guard let c = controller, !leaving else { return }
-        withAnimation(.easeInOut(duration: 0.3)) { leaving = true }
+        guard let c = controller, curtain == nil else { return }
+        withAnimation(.easeIn(duration: 0.28)) { curtain = Color(uiColor: Cover.all[friend].wall) }
         UIApplication.shared.isIdleTimerDisabled = false
         Task {
-            try? await Task.sleep(for: .seconds(0.3))
+            try? await Task.sleep(for: .seconds(0.32))
             await c.shutdown()
             controller = nil
             panel = nil
+            scene.cover = friend
             await scene.startLobby()
-            scene.raiseMenu()
-            withAnimation(.easeInOut(duration: 0.5)) { leaving = false }
+            withAnimation(.easeOut(duration: 0.45)) { curtain = nil }
         }
     }
 
     @ViewBuilder
     private func panelView(_ p: Panel) -> some View {
-        let close = { panel = nil; scene.unfocus() }
-        if p == .friends {
-            FriendCard(seat: friend, onNext: { d in
-                friend = (friend - 1 + d + 3) % 3 + 1
-                scene.focus(friend)
-            }, onClose: close)
+        if p == .friend {
+            FriendCard(seat: friend, onNext: turn, onClose: close)
+        } else if p == .profile {
+            ProfileView(onName: { n in Task { await scene.setNameplate(n) } }, onClose: close)
         } else {
             ZStack {
-                Color.black.opacity(0.45).ignoresSafeArea().onTapGesture(perform: close).accessibilityHidden(true)
+                Color.black.opacity(0.35).ignoresSafeArea().onTapGesture(perform: close).accessibilityHidden(true)
                 Group {
                     switch p {
                     case .play: PlayPanel(onStart: sit, onClose: close)
                     case .online: OnlinePanel(onClose: close, onPractice: { panel = .play })
-                    case .record: RecordPanel(onClose: close)
                     case .rules: RulesPanel(onClose: close)
                     default: SettingsPanel(onClose: close) { controller?.applyPreferences() ?? SoundEngine.shared.applySettings() }
                     }
