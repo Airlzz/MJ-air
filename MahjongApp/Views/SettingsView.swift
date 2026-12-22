@@ -15,6 +15,7 @@ struct SettingsPanel: View {
     @AppStorage("ambientVolume") private var ambientVolume = 0.5
     @AppStorage("dialect") private var dialect = "auto"
     @AppStorage("pace") private var pace = 1
+    @AppStorage("handWash") private var handWash = false
     @AppStorage("oneTap") private var oneTap = false
     @AppStorage("showWaits") private var showWaits = true
     @AppStorage("haptics") private var haptics = true
@@ -59,6 +60,7 @@ struct SettingsPanel: View {
             volume("环境", "棋牌室里远处的动静", $ambientOn, $ambientVolume)
             line("口音", "跟玩法走：广东、港式说粤语，台湾用台湾腔") { Choice(options: [("auto", "跟玩法走"), ("zh-CN", "普通话"), ("zh-HK", "粤语")], pick: $dialect) }
         case .table:
+            line("洗牌", handWash ? "木桌，四个人一起搓，骰子用手抛" : "自动麻将机") { Choice(options: [(false, "自动洗牌"), (true, "手搓洗牌")], pick: $handWash) }
             line("节奏", "牌友想牌和动作的快慢") { Choice(options: [(0, "慢慢打"), (1, "平常"), (2, "利索点")], pick: $pace) }
             line("出牌", oneTap ? "点一下就打出去，小心手滑" : "第一下抽起来，第二下打出去") { Choice(options: [(false, "点两下"), (true, "点一下")], pick: $oneTap) }
             line("听牌提示", "听牌后显示在等哪几张") { flip($showWaits, "听牌提示") }

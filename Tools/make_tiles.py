@@ -1,4 +1,4 @@
-"""麻将牌面：照实物照片画——白玉底、魏碑刻字、三色漆（玫红、墨黑、墨绿）、深刻凹槽。
+"""麻将牌面：照实物照片画——白玉底、魏碑刻字、三色漆（红、蓝、绿）、深刻凹槽。
 python3 Tools/make_tiles.py   → MahjongApp/Tiles/t_<花色><点数>.jpg 和 _n.png（法线）"""
 import os, math, glob
 import numpy as np
@@ -6,7 +6,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageFilter
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "MahjongApp", "Tiles"); os.makedirs(OUT, exist_ok=True)
 W, H, K = 384, 512, 4                      # 牌面 30×40mm，4 倍超采样
 BASE = (243, 243, 237)
-RED, INK, GRN = (190, 26, 52), (30, 34, 41), (22, 74, 54)
+RED, INK, GRN = (200, 30, 34), (34, 42, 148), (20, 112, 58)      # 传统三色：红、蓝、绿
 FONT = next(iter(glob.glob("/System/Library/AssetsV2/com_apple_MobileAsset_Font*/*/AssetData/WeibeiTC-Bold.otf")), None)
 assert FONT, "需要魏碑字体：打开“字体册”下载 魏碑-繁"
 

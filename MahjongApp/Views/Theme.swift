@@ -205,6 +205,14 @@ extension VariantID {
         case .hongKongOldStyle: return "港式麻将"
         case .guobiao: return "国标麻将"
         case .taiwan16: return "台湾十六张"
+        case .riichi: return "日本立直"
+        case .shanghai: return "上海敲麻"
+        case .wuhan: return "武汉红中杠"
+        case .changsha: return "长沙麻将"
+        case .hangzhou: return "杭州麻将"
+        case .dongbei: return "东北麻将"
+        case .fuzhou: return "福州麻将"
+        case .guiyang: return "贵阳捉鸡"
         }
     }
 }

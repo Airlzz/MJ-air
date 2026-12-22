@@ -19,6 +19,19 @@ public struct PlayerState: Sendable {
     public var drawsTaken = 0
     /// 本局杠钱收入（四川流局“退税”用）。
     public var kongIncome = 0
+    // 报听 / 立直
+    public var ready = false
+    public var doubleReady = false
+    public var ippatsu = false
+    /// 立直后放过了能胡的牌：这一局只能自摸。
+    var furitenForever = false
+    /// 打出过的所有牌（被人拿走的也算），日麻振听用。
+    var discardHistory: [TileKind] = []
+    /// 单张开的杠（武汉红中杠、赖子杠）。
+    public var loneKongs: [Tile] = []
+    /// 杭州：爆头以后连续打出财神的次数。
+    var driftCount = 0
+    public var isOpen: Bool { melds.contains { !$0.isConcealed } }
 
     public init(seat: Int, name: String, score: Int) {
         self.seat = seat
@@ -59,6 +72,8 @@ public enum PlayerDecision: Hashable, Sendable {
     case selfWin
     case claim(ClaimOption)
     case pass
+    /// 打出这张并报听（立直、敲牌）。
+    case ready(Tile)
 }
 
 public struct TurnOptions: Sendable {
@@ -69,6 +84,8 @@ public struct TurnOptions: Sendable {
     public let drawnTile: Tile?
     /// 刚吃/碰完，必须直接出牌。
     public let afterClaim: Bool
+    /// 打出哪些牌可以报听 / 立直。
+    public var readyDiscards: Set<Int> = []
 }
 
 public struct ClaimWindowInfo: Sendable {
@@ -129,7 +146,18 @@ public struct HandStartInfo: Sendable {
     public let wildKind: TileKind?
 }
 
+public enum IndicatorKind: String, Sendable { case dora, gold, laizi, chicken }
+
 public enum GameEvent: Sendable {
+    /// 翻出一张指示牌（宝牌指示、开金、翻赖子、翻鸡），wild 是由它定出来的牌。
+    case indicatorRevealed(kind: IndicatorKind, tile: Tile, target: TileKind)
+    case readyDeclared(seat: Int)
+    /// 单张开杠：红中杠、赖子杠。
+    case loneKong(seat: Int, tile: Tile)
+    /// 长沙起手胡：亮牌收分，牌局继续。
+    case openingWin(seat: Int, names: [String])
+    /// 东北定宝：只有报了听的人能看。
+    case treasureSet(seat: Int, kind: TileKind)
     case handStarted(HandStartInfo)
     case dealt(seat: Int, tiles: [Tile])
     case drew(seat: Int, tile: Tile, fromBack: Bool)
@@ -175,6 +203,12 @@ public struct PlayerView: Sendable {
     public let roundWind: TileKind
     public let dealer: Int
     public let discardCount: Int
+    public var ready: [Bool] = [false, false, false, false]
+    public var indicators: [TileKind] = []
+    /// 宝牌：报了听才看得到。
+    public var treasure: TileKind?
+    public var loneKongs: [[Tile]] = [[], [], [], []]
+    public var streak = 0
 
     /// 自己看得到的每种牌的数量（自己手牌 + 所有副露 + 所有河牌）。
     public var visibleCounts: [Int] {
@@ -191,29 +225,38 @@ public struct PlayerView: Sendable {
 /// 一桌麻将。所有规则判断都在这里，界面和 AI 只能通过 submit 提交决定。
 public final class MahjongGame: @unchecked Sendable {
     public let rules: RuleSet
-    public private(set) var players: [PlayerState]
-    public private(set) var wall = Wall(tiles: [])
-    public private(set) var dealer: Int
-    public private(set) var roundWind: TileKind = .east
+    public internal(set) var players: [PlayerState]
+    public internal(set) var wall = Wall(tiles: [])
+    public internal(set) var dealer: Int
+    public internal(set) var roundWind: TileKind = .east
     public private(set) var handNumber = 0
-    public private(set) var wildKind: TileKind?
-    public private(set) var pending: Pending = .idle
+    public internal(set) var wildKind: TileKind?
+    public internal(set) var pending: Pending = .idle
     public private(set) var dice: [Int] = [1, 1]
-    public private(set) var currentSeat = 0
-    public private(set) var discardCount = 0
+    public internal(set) var currentSeat = 0
+    public internal(set) var discardCount = 0
     public private(set) var exchangeOffset = 0
 
-    private var rng: SeededRandom
-    private var lastDrawFromKong = false
-    private var turnStartedWithKong = false
-    private var claimsHappened = false
-    private var winCounter = 0
-    private var handWins: [WinRecord] = []
-    private var handDeltas = [0, 0, 0, 0]
-    private var exchangeSelections: [Int: [Tile]] = [:]
-    private var pendingAddedKong: (seat: Int, tile: Tile)?
-    private var dealerPasses = 0
-    private var notes: [String] = []
+    var rng: SeededRandom
+    var lastDrawFromKong = false
+    var turnStartedWithKong = false
+    var claimsHappened = false
+    var winCounter = 0
+    var handWins: [WinRecord] = []
+    var handDeltas = [0, 0, 0, 0]
+    var exchangeSelections: [Int: [Tile]] = [:]
+    var pendingAddedKong: (seat: Int, tile: Tile)?
+    var dealerPasses = 0
+    var notes: [String] = []
+    /// 连庄次数（0 = 第一把）。
+    public internal(set) var dealerStreak = 0
+    /// 桌上没人收的立直棒（分）。
+    public internal(set) var pot = 0
+    public internal(set) var indicators: [Tile] = []
+    public internal(set) var treasure: TileKind?
+    var readyTileID: Int?
+    var firstChicken: (seat: Int, tile: Int, claimedBy: Int?)?
+    var forbiddenAfterClaim: Set<TileKind> = []
 
     public init(rules: RuleSet, seed: UInt64, names: [String], dealer: Int = 0) {
         self.rules = rules
@@ -232,7 +275,8 @@ public final class MahjongGame: @unchecked Sendable {
                    flowers: players.map(\.flowers), missingSuits: players.map(\.missingSuit),
                    hasWon: players.map(\.hasWon), wallRemaining: wall.remaining, wildKind: wildKind,
                    seatWinds: (0..<4).map(seatWind), roundWind: roundWind, dealer: dealer,
-                   discardCount: discardCount)
+                   discardCount: discardCount, ready: players.map(\.ready), indicators: indicators.map(\.kind),
+                   treasure: players[seat].ready ? treasure : nil, loneKongs: players.map(\.loneKongs), streak: dealerStreak)
     }
 
     public var activeSeats: [Int] { (0..<4).filter { !players[$0].hasWon } }
@@ -265,6 +309,11 @@ public final class MahjongGame: @unchecked Sendable {
         claimsHappened = false
         discardCount = 0
         winCounter = 0
+        indicators = []
+        treasure = nil
+        readyTileID = nil
+        firstChicken = nil
+        forbiddenAfterClaim = []
 
         var tiles = rules.tileSet.makeTiles()
         tiles.shuffle(using: &rng)
@@ -305,7 +354,7 @@ public final class MahjongGame: @unchecked Sendable {
                 changed = false
                 for k in 0..<4 {
                     let seat = (dealer + k) % 4
-                    let flowers = players[seat].hand.filter { $0.kind.isFlower }
+                    let flowers = players[seat].hand.filter { rules.isBonus($0.kind) }
                     for f in flowers {
                         players[seat].hand.removeAll { $0.id == f.id }
                         players[seat].flowers.append(f)
@@ -320,10 +369,13 @@ public final class MahjongGame: @unchecked Sendable {
             }
         }
 
+        events += revealIndicators()
+
         for s in 0..<4 {
             players[s].hand = players[s].hand.sortedForHand(wildcard: wildKind)
             events.append(.handSorted(seat: s))
         }
+        if rules.openingWins { events += openingWins() }
 
         if rules.exchangeThree {
             pending = .exchange(waiting: Set(0..<4))
@@ -335,7 +387,7 @@ public final class MahjongGame: @unchecked Sendable {
         return events
     }
 
-    private func beginDealerTurn() {
+    func beginDealerTurn() {
         currentSeat = dealer
         let drawn = players[dealer].hand.last
         pending = .turn(turnOptions(seat: dealer, drawn: drawn, afterClaim: false))
@@ -379,6 +431,9 @@ public final class MahjongGame: @unchecked Sendable {
             case .kong(let kind):
                 guard opts.kongKinds.contains(kind) else { throw GameError.illegal("不能杠") }
                 return declareSelfKong(kind, seat: seat)
+            case .ready(let tile):
+                guard opts.readyDiscards.contains(tile.id) else { throw GameError.illegal("打这张还听不了") }
+                return declareReady(tile, seat: seat)
             case .selfWin:
                 guard opts.canSelfWin else { throw GameError.illegal("还不能胡") }
                 return selfWin(seat: seat, tile: opts.drawnTile ?? players[seat].hand.last!)
@@ -391,11 +446,11 @@ public final class MahjongGame: @unchecked Sendable {
             let available = window.options[seat] ?? []
             switch decision {
             case .pass:
-                if available.contains(.win) { players[seat].passedWinLock = true }
+                if available.contains(.win) { passWin(seat) }
             case .claim(let opt):
                 guard available.contains(opt) else { throw GameError.illegal("不能\(opt.label)") }
                 window.responses[seat] = opt
-                if opt != .win && available.contains(.win) { players[seat].passedWinLock = true }
+                if opt != .win && available.contains(.win) { passWin(seat) }
             default:
                 throw GameError.illegal("请选择")
             }
@@ -411,7 +466,7 @@ public final class MahjongGame: @unchecked Sendable {
 
     // MARK: 换三张
 
-    private func validateExchange(_ tiles: [Tile], seat: Int) throws {
+    func validateExchange(_ tiles: [Tile], seat: Int) throws {
         guard tiles.count == 3 else { throw GameError.illegal("要选三张") }
         let ids = Set(players[seat].hand.map(\.id))
         guard tiles.allSatisfy({ ids.contains($0.id) }) else { throw GameError.illegal("牌不在手上") }
@@ -420,7 +475,7 @@ public final class MahjongGame: @unchecked Sendable {
         }
     }
 
-    private func performExchange() -> [GameEvent] {
+    func performExchange() -> [GameEvent] {
         exchangeOffset = [1, 2, 3][Int(rng.next() % 3)]
         var given: [Int: [Tile]] = [:]
         for s in 0..<4 {
@@ -447,7 +502,7 @@ public final class MahjongGame: @unchecked Sendable {
 
     // MARK: 摸牌
 
-    private func draw(seat: Int, fromBack: Bool) -> [GameEvent] {
+    func draw(seat: Int, fromBack: Bool) -> [GameEvent] {
         var events: [GameEvent] = []
         currentSeat = seat
         var useBack = fromBack
@@ -457,7 +512,7 @@ public final class MahjongGame: @unchecked Sendable {
             }
             let tile = got.tile
             events.append(.drew(seat: seat, tile: tile, fromBack: useBack))
-            if tile.kind.isFlower && rules.flowersAsBonus {
+            if rules.isBonus(tile.kind) {
                 players[seat].flowers.append(tile)
                 events.append(.flowerRevealed(seat: seat, tile: tile))
                 useBack = true   // 补花从牌尾补
@@ -487,7 +542,7 @@ public final class MahjongGame: @unchecked Sendable {
             if let t = drawn ?? p.hand.last {
                 canWin = evaluateWin(seat: seat, tile: t, concealed: p.hand, selfDraw: true) != nil
             }
-            if rules.allowKong && wall.remaining > 0 {
+            if rules.allowKong && wall.remaining > 0 && !p.ready {
                 var counts: [TileKind: Int] = [:]
                 for t in p.hand { counts[t.kind, default: 0] += 1 }
                 for (k, n) in counts where n == 4 && k != wildKind && k.suit != p.missingSuit && !k.isFlower {
@@ -496,7 +551,10 @@ public final class MahjongGame: @unchecked Sendable {
                 for m in p.melds where m.kind == .pong && p.hand.contains(where: { $0.kind == m.baseKind }) {
                     kongs.append(m.baseKind)
                 }
+                for k in rules.loneKongKinds + (rules.scoring == .wuhan ? [wildKind].compactMap { $0 } : []) where p.hand.contains(where: { $0.kind == k }) { kongs.append(k) }
                 kongs.sort()
+            } else if rules.ready == .riichi, p.ready, wall.remaining > 0, let d = drawn, let k = riichiConcealedKong(seat: seat, drawn: d) {
+                kongs = [k]
             }
         }
         var discardable = Set(p.hand.map(\.id))
@@ -504,15 +562,30 @@ public final class MahjongGame: @unchecked Sendable {
             let que = p.hand.filter { $0.kind.suit == miss }
             if !que.isEmpty { discardable = Set(que.map(\.id)) }
         }
-        return TurnOptions(seat: seat, canSelfWin: canWin, kongKinds: kongs, discardable: discardable,
-                           drawnTile: drawn, afterClaim: afterClaim)
+        if p.ready, let d = drawn { discardable = [d.id] }          // 报了听只能摸什么打什么
+        let locked = Set(rules.loneKongKinds + (rules.scoring == .wuhan ? [wildKind].compactMap { $0 } : []))
+        if !locked.isEmpty {                                        // 红中、赖子不能当普通牌打，只能杠
+            let ok = Set(p.hand.filter { !locked.contains($0.kind) }.map(\.id))
+            if !discardable.intersection(ok).isEmpty { discardable.formIntersection(ok) }
+        }
+        if afterClaim, !forbiddenAfterClaim.isEmpty {               // 日麻不能吃了马上打同一张
+            let ok = Set(p.hand.filter { !forbiddenAfterClaim.contains($0.kind) }.map(\.id))
+            if !ok.isEmpty { discardable.formIntersection(ok) }
+        }
+        var out = TurnOptions(seat: seat, canSelfWin: canWin, kongKinds: kongs, discardable: discardable,
+                              drawnTile: drawn, afterClaim: afterClaim)
+        if rules.ready != .none, !p.ready { out.readyDiscards = readyDiscards(seat: seat, from: discardable) }
+        return out
     }
 
     /// 评估“如果 seat 胡这张牌”值多少；不能胡返回 nil。
     public func evaluateWin(seat: Int, tile: Tile, concealed: [Tile], selfDraw: Bool,
                             robKong: Bool = false, afterKongDiscard: Bool = false,
-                            situational: Bool = true) -> WinEvaluation? {
+                            situational: Bool = true, assumeReady: Bool = false) -> WinEvaluation? {
         let p = players[seat]
+        if rules.ready == .required && !p.ready && !assumeReady { return nil }
+        // 东北摸宝：摸到宝牌，当成自己听的任意一张
+        if rules.treasure, situational, selfDraw, p.ready, let t = treasure, tile.kind == t, let ev = treasureWin(seat: seat, tile: tile, concealed: concealed) { return ev }
         var ctx = WinContext(rules: rules, concealed: concealed.map(\.kind), melds: p.melds,
                              winningTile: tile.kind, selfDraw: selfDraw)
         ctx.wildKind = wildKind
@@ -523,6 +596,14 @@ public final class MahjongGame: @unchecked Sendable {
         ctx.robKong = robKong
         ctx.afterKongDiscard = afterKongDiscard
         ctx.isDealer = seat == dealer
+        ctx.ready = p.ready || assumeReady
+        ctx.doubleReady = p.doubleReady
+        ctx.ippatsu = p.ippatsu && situational
+        ctx.streak = dealerStreak
+        ctx.loneKongs = p.loneKongs.map(\.kind)
+        ctx.drift = p.driftCount
+        ctx.dora = indicators.map(\.kind)
+        if rules.scoring == .riichi, p.ready { ctx.ura = uraIndicators() }
         // 和绝张：除了这张，场上已经亮出三张
         var seen = 0
         for pl in players {
@@ -542,10 +623,14 @@ public final class MahjongGame: @unchecked Sendable {
 
     // MARK: 出牌
 
-    private func discard(_ tile: Tile, seat: Int) -> [GameEvent] {
+    func discard(_ tile: Tile, seat: Int) -> [GameEvent] {
         players[seat].hand.removeAll { $0.id == tile.id }
         players[seat].hand = players[seat].hand.sortedForHand(wildcard: wildKind)
         players[seat].discards.append(tile)
+        players[seat].discardHistory.append(tile.kind)
+        if players[seat].ippatsu && readyTileID != tile.id { players[seat].ippatsu = false }
+        if rules.scoring == .hangzhou { players[seat].driftCount = tile.kind == wildKind ? players[seat].driftCount + 1 : 0 }
+        if rules.scoring == .guiyang, tile.kind == TileKind(.tiao, 1), firstChicken == nil { firstChicken = (seat, tile.id, nil) }
         discardCount += 1
         let afterKong = turnStartedWithKong
         lastDrawFromKong = false
@@ -557,13 +642,15 @@ public final class MahjongGame: @unchecked Sendable {
         for s in activeSeats where s != seat {
             var opts: [ClaimOption] = []
             let p = players[s]
-            if rules.allowDiscardWin && !p.passedWinLock {
-                if evaluateWin(seat: s, tile: tile, concealed: p.hand + [tile], selfDraw: false,
+            if rules.allowDiscardWin && !p.passedWinLock && !p.furitenForever {
+                if (rules.scoring != .riichi || !isFuriten(s)), evaluateWin(seat: s, tile: tile, concealed: p.hand + [tile], selfDraw: false,
                                afterKongDiscard: afterKong) != nil {
                     opts.append(.win)
+                } else if rules.scoring == .riichi, isShapeWin(s, tile) {
+                    passWin(s)          // 形状胡了但没役或振听：同巡内也不能再荣和
                 }
             }
-            let claimable = (tile.kind != wildKind || rules.wildcardCanBeClaimed)
+            let claimable = !p.ready && !rules.loneKongKinds.contains(tile.kind) && (tile.kind != wildKind || rules.wildcardCanBeClaimed)
                 && tile.kind.suit != p.missingSuit && !lastTile
             if claimable {
                 let n = naturalCount(tile.kind, seat: s)
@@ -585,7 +672,7 @@ public final class MahjongGame: @unchecked Sendable {
         return events
     }
 
-    private var pendingDiscardAfterKong = false
+    var pendingDiscardAfterKong = false
 
     func chiStarts(for kind: TileKind, hand: [Tile]) -> [TileKind] {
         let r = kind.rank
@@ -600,7 +687,7 @@ public final class MahjongGame: @unchecked Sendable {
 
     // MARK: 吃碰杠胡结算
 
-    private func resolveClaims(_ window: ClaimWindowInfo) -> [GameEvent] {
+    func resolveClaims(_ window: ClaimWindowInfo) -> [GameEvent] {
         var events: [GameEvent] = []
         let order = (1...3).map { (window.from + $0) % 4 }
         let winners = order.filter { window.responses[$0] == .win }
@@ -608,6 +695,10 @@ public final class MahjongGame: @unchecked Sendable {
         if !winners.isEmpty {
             let chosen = rules.multipleWinners ? winners : [winners[0]]
             claimsHappened = true
+            if rules.scoring == .riichi, window.tile.id == readyTileID {      // 立直宣言牌被荣和：棒子退回
+                players[window.from].score += 1000; handDeltas[window.from] += 1000; pot -= 1000
+                events.append(.scoreChanged(ScoreChange(deltas: (0..<4).map { $0 == window.from ? 1000 : 0 }, reason: "立直不成立，退回供托")))
+            }
             if window.isRobKong, let pk = pendingAddedKong {
                 players[pk.seat].hand.removeAll { $0.id == pk.tile.id }
                 pendingAddedKong = nil
@@ -637,6 +728,11 @@ public final class MahjongGame: @unchecked Sendable {
             return events
         }
 
+        if window.responses.values.contains(where: { $0 != .win }) {
+            for i in 0..<4 { players[i].ippatsu = false }
+            if let f = firstChicken, f.tile == window.tile.id, let c = order.first(where: { window.responses[$0] != nil }) { firstChicken = (f.seat, f.tile, c) }
+        }
+        forbiddenAfterClaim = []
         // 杠/碰优先于吃
         if let s = order.first(where: { window.responses[$0] == .kong }) {
             claimsHappened = true
@@ -646,6 +742,7 @@ public final class MahjongGame: @unchecked Sendable {
             let meld = Meld(kind: .kong(.exposed), tiles: Array(own) + [window.tile], claimed: window.tile, fromSeat: window.from)
             players[s].melds.append(meld)
             events.append(.claimed(seat: s, option: .kong, meld: meld, from: window.from))
+            if rules.scoring == .riichi { events += addDora() }
             events += kongPayment(seat: s, kind: .exposed, from: window.from)
             events += draw(seat: s, fromBack: true)
             return events
@@ -659,6 +756,7 @@ public final class MahjongGame: @unchecked Sendable {
             players[s].melds.append(meld)
             currentSeat = s
             events.append(.claimed(seat: s, option: .pong, meld: meld, from: window.from))
+            if rules.scoring == .riichi { forbiddenAfterClaim = [window.tile.kind] }
             pending = .turn(turnOptions(seat: s, drawn: nil, afterClaim: true))
             return events
         }
@@ -677,6 +775,12 @@ public final class MahjongGame: @unchecked Sendable {
             players[s].melds.append(meld)
             currentSeat = s
             events.append(.claimed(seat: s, option: .chi(start), meld: meld, from: window.from))
+            if rules.scoring == .riichi {
+                forbiddenAfterClaim = [window.tile.kind]
+                let r = window.tile.kind.rank
+                if r == start.rank, r + 3 <= 9 { forbiddenAfterClaim.insert(TileKind(start.suit, r + 3)) }
+                if r == start.rank + 2, r - 3 >= 1 { forbiddenAfterClaim.insert(TileKind(start.suit, r - 3)) }
+            }
             pending = .turn(turnOptions(seat: s, drawn: nil, afterClaim: true))
             return events
         }
@@ -688,7 +792,14 @@ public final class MahjongGame: @unchecked Sendable {
 
     // MARK: 自己杠
 
-    private func declareSelfKong(_ kind: TileKind, seat: Int) -> [GameEvent] {
+    func declareSelfKong(_ kind: TileKind, seat: Int) -> [GameEvent] {
+        if rules.loneKongKinds.contains(kind) || (rules.scoring == .wuhan && kind == wildKind), let t = players[seat].hand.first(where: { $0.kind == kind }) {
+            players[seat].hand.removeAll { $0.id == t.id }
+            players[seat].loneKongs.append(t)
+            claimsHappened = true
+            return [.loneKong(seat: seat, tile: t)] + draw(seat: seat, fromBack: true)
+        }
+        for i in 0..<4 { players[i].ippatsu = false }
         if let idx = players[seat].melds.firstIndex(where: { $0.kind == .pong && $0.baseKind == kind }),
            let tile = players[seat].hand.first(where: { $0.kind == kind }) {
             _ = idx
@@ -716,12 +827,13 @@ public final class MahjongGame: @unchecked Sendable {
         players[seat].melds.append(meld)
         claimsHappened = true
         var events: [GameEvent] = [.kongDeclared(seat: seat, meld: meld)]
+        if rules.scoring == .riichi { events += addDora() }
         events += kongPayment(seat: seat, kind: .concealed, from: nil)
         events += draw(seat: seat, fromBack: true)
         return events
     }
 
-    private func completeAddedKong(seat: Int, tile: Tile) -> [GameEvent] {
+    func completeAddedKong(seat: Int, tile: Tile) -> [GameEvent] {
         guard let idx = players[seat].melds.firstIndex(where: { $0.kind == .pong && $0.baseKind == tile.kind }) else { return [] }
         players[seat].hand.removeAll { $0.id == tile.id }
         var meld = players[seat].melds[idx]
@@ -729,6 +841,7 @@ public final class MahjongGame: @unchecked Sendable {
         players[seat].melds[idx] = meld
         claimsHappened = true
         var events: [GameEvent] = [.kongDeclared(seat: seat, meld: meld)]
+        if rules.scoring == .riichi { events += addDora() }
         events += kongPayment(seat: seat, kind: .added, from: nil)
         events += draw(seat: seat, fromBack: true)
         return events
@@ -736,7 +849,7 @@ public final class MahjongGame: @unchecked Sendable {
 
     // MARK: 自摸
 
-    private func selfWin(seat: Int, tile: Tile) -> [GameEvent] {
+    func selfWin(seat: Int, tile: Tile) -> [GameEvent] {
         let concealed = players[seat].hand
         guard let ev = evaluateWin(seat: seat, tile: tile, concealed: concealed, selfDraw: true) else { return [] }
         claimsHappened = true
@@ -749,13 +862,13 @@ public final class MahjongGame: @unchecked Sendable {
         return events
     }
 
-    private func shouldContinueAfterWin() -> Bool {
+    func shouldContinueAfterWin() -> Bool {
         rules.bloodBattle && activeSeats.count >= 2 && wall.remaining > 0
     }
 
     // MARK: 计分
 
-    private func apply(_ deltas: [Int], reason: String) -> [GameEvent] {
+    func apply(_ deltas: [Int], reason: String) -> [GameEvent] {
         guard deltas.contains(where: { $0 != 0 }) else { return [] }
         for i in 0..<4 {
             players[i].score += deltas[i]
@@ -764,13 +877,15 @@ public final class MahjongGame: @unchecked Sendable {
         return [.scoreChanged(ScoreChange(deltas: deltas, reason: reason))]
     }
 
-    private func kongPayment(seat: Int, kind: KongKind, from: Int?) -> [GameEvent] {
+    func kongPayment(seat: Int, kind: KongKind, from: Int?) -> [GameEvent] {
         let base = rules.baseScore
         var d = [0, 0, 0, 0]
         let others = activeSeats.filter { $0 != seat }
         switch rules.scoring {
-        case .cantonese, .guobiao, .taiwan:
-            return []
+        case .cantonese, .guobiao, .taiwan, .riichi, .shanghai, .wuhan, .changsha, .hangzhou, .fuzhou, .guiyang:
+            return []            // 不当场收杠钱（算进番里，或者像贵阳那样局末一起算）
+        case .dongbei:
+            for o in others { d[o] -= (kind == .concealed ? 2 : 1) * base; d[seat] += (kind == .concealed ? 2 : 1) * base }
         case .sichuan:
             switch kind {
             case .exposed: if let f = from { d[f] -= 2 * base; d[seat] += 2 * base }
@@ -796,7 +911,7 @@ public final class MahjongGame: @unchecked Sendable {
         return apply(d, reason: "\(players[seat].name) \(name)")
     }
 
-    private func horseHits(_ horses: [Tile], winner: Int) -> [Tile] {
+    func horseHits(_ horses: [Tile], winner: Int) -> [Tile] {
         switch rules.scoring {
         case .hongzhong:
             // 抓码：1、5、9 和红中为中码
@@ -815,7 +930,7 @@ public final class MahjongGame: @unchecked Sendable {
         }
     }
 
-    private func recordWin(seat: Int, from: Int?, tile: Tile, evaluation: WinEvaluation,
+    func recordWin(seat: Int, from: Int?, tile: Tile, evaluation: WinEvaluation,
                            concealed: [Tile], robKong: Bool) -> [GameEvent] {
         winCounter += 1
         players[seat].hasWon = rules.bloodBattle ? true : players[seat].hasWon
@@ -826,7 +941,7 @@ public final class MahjongGame: @unchecked Sendable {
         var events: [GameEvent] = []
 
         var multiplier = 1
-        if rules.horseCount > 0 || rules.horseAllHit, rules.supportsHorses {
+        if rules.horseCount > 0 || rules.horseAllHit, rules.supportsHorses, rules.scoring != .changsha {
             let horses = wall.revealForHorses(rules.horseAllHit ? 1 : rules.horseCount)
             let hits = rules.horseAllHit ? horses : horseHits(horses, winner: seat)
             // 一码全中：几点就算几马，字牌和红中算 10
@@ -840,7 +955,14 @@ public final class MahjongGame: @unchecked Sendable {
         let pts = evaluation.pointsPerPayer * multiplier
         var d = [0, 0, 0, 0]
         let payers = (0..<4).filter { $0 != seat && !(rules.bloodBattle && players[$0].hasWon) }
-        if rules.scoring == .guobiao {
+        if rules.scoring == .changsha, rules.horseCount > 0 {
+            record.horses = wall.revealForHorses(rules.horseCount)      // 扎鸟：谁家中鸟谁那份翻倍
+            record.horseHits = record.horses.filter { t in let s = birdSeat(t); return s == seat || (from == nil ? payers.contains(s) : s == from) }
+            record.horsePoints = record.horseHits.count
+        }
+        if let local = localPayments(winner: seat, from: from, evaluation: evaluation, robKong: robKong, birds: record.horses, payers: payers) {
+            d = local
+        } else if rules.scoring == .guobiao {
             // 国标：点和者付 8+番，其余两家各付 8；自摸三家各付 8+番
             for p in payers {
                 let pay = (from == nil || p == from) ? 8 + pts : 8
@@ -853,7 +975,7 @@ public final class MahjongGame: @unchecked Sendable {
             case .cantonese: discardMul = 2
             case .guobiao, .taiwan: discardMul = 1
             case .hongzhong, .guangdongTuidao: discardMul = robKong ? payers.count : 1
-            case .sichuan: discardMul = 1
+            default: discardMul = 1
             }
             d[f] -= pts * discardMul
             d[seat] += pts * discardMul
@@ -874,12 +996,14 @@ public final class MahjongGame: @unchecked Sendable {
 
     // MARK: 结束
 
-    private func endHand(exhausted: Bool) -> [GameEvent] {
+    func endHand(exhausted: Bool) -> [GameEvent] {
         var events: [GameEvent] = []
         if exhausted && rules.scoring == .sichuan {
             events += sichuanDrawSettlement()
         }
         if exhausted && handWins.isEmpty { notes.append("流局") }
+        if rules.scoring == .riichi, exhausted { events += riichiDrawPayments() }
+        if rules.scoring == .guiyang { events += chickenSettlement(exhausted: exhausted && handWins.isEmpty) }
 
         // 下一局庄家
         var nextDealer = dealer
@@ -897,8 +1021,17 @@ public final class MahjongGame: @unchecked Sendable {
             }
         case .guobiao:
             nextDealer = (dealer + 1) % 4   // 国标每局轮庄
+        case .riichi:
+            let stays = handWins.isEmpty ? isTenpai(dealer) : handWins.contains { $0.seat == dealer }
+            nextDealer = stays ? dealer : (dealer + 1) % 4
+        case .shanghai, .dongbei, .fuzhou:                     // 庄家胡或流局连庄，否则下家坐庄
+            if !handWins.isEmpty, !handWins.contains(where: { $0.seat == dealer }) { nextDealer = (dealer + 1) % 4 }
+        case .wuhan, .changsha, .hangzhou, .guiyang:           // 谁胡谁坐庄；一炮多响放炮的坐庄
+            if handWins.count > 1, let f = handWins[0].fromSeat { nextDealer = f } else if let w = handWins.first { nextDealer = w.seat }
         }
-        if nextDealer != dealer && rules.scoring != .sichuan && rules.scoring != .hongzhong {
+        if rules.scoring == .riichi { dealerStreak = (nextDealer == dealer || handWins.isEmpty) ? dealerStreak + 1 : 0 }
+        else { dealerStreak = nextDealer == dealer ? dealerStreak + 1 : 0 }
+        if nextDealer != dealer && ![.sichuan, .hongzhong, .wuhan, .changsha, .hangzhou, .guiyang].contains(rules.scoring) {
             dealerPasses += 1
             if dealerPasses % 4 == 0 { roundWind = roundWind.successor }
         }
@@ -911,7 +1044,7 @@ public final class MahjongGame: @unchecked Sendable {
     }
 
     /// 四川流局：查花猪、查大叫、退税。
-    private func sichuanDrawSettlement() -> [GameEvent] {
+    func sichuanDrawSettlement() -> [GameEvent] {
         var events: [GameEvent] = []
         let active = activeSeats
         guard active.count >= 2 else { return [] }

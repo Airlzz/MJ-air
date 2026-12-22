@@ -66,7 +66,7 @@ struct HomeOverlay: View {
                     arrow("chevron.left", "上一种玩法", -1)
                     arrow("chevron.right", "下一种玩法", 1)
                 }
-                Text("\(PlayPanel.feature(r)) · 底分 \(r.baseScore)").font(.system(size: 14, weight: .semibold)).opacity(0.92)
+                Text(PlayPanel.feature(r) + (r.scoring == .riichi ? "" : " · 底分 \(r.baseScore)")).font(.system(size: 14, weight: .semibold)).opacity(0.92)
             }
             Button(action: onStart) {
                 HStack {

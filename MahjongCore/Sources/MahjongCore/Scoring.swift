@@ -33,6 +33,15 @@ public struct WinContext: Sendable {
     public var missingSuit: Suit?
     public var lastOfKind = false              // 和绝张：这种牌场上已经亮出三张
     public var isDealer = false
+    public var ready = false
+    public var doubleReady = false
+    public var ippatsu = false
+    public var dora: [TileKind] = []           // 指示牌
+    public var ura: [TileKind] = []
+    public var streak = 0                      // 连庄
+    public var loneKongs: [TileKind] = []
+    public var drift = 0                       // 财飘次数
+    public var treasure = 0                    // 东北：1 = 摸宝，2 = 对宝
 
     public init(rules: RuleSet, concealed: [TileKind], melds: [Meld], winningTile: TileKind, selfDraw: Bool) {
         self.rules = rules
@@ -58,6 +67,8 @@ public struct WinEvaluation: Sendable, Hashable {
     /// 每个付款人应付的分数（不含买马/抓码倍数）。
     public var pointsPerPayer: Int
     public var shape: WinShape
+    /// 日麻的符。
+    public var fu: Int = 0
 
     public var title: String {
         items.max(by: { $0.fan < $1.fan })?.name ?? "胡"
@@ -78,7 +89,14 @@ public enum Scorer {
         if ctx.rules.scoring == .hongzhong, jokers == 4, shapes.isEmpty {
             shapes.append(.standard(Decomposition(pair: ctx.wildKind ?? .red, sets: [])))
         }
+        if ctx.rules.scoring == .fuzhou, jokers == 3, shapes.isEmpty, ctx.selfDraw {   // 三金倒：三张金不管牌型直接胡
+            shapes.append(.standard(Decomposition(pair: ctx.wildKind ?? .red, sets: [])))
+        }
+        if ctx.rules.scoring == .changsha, shapes.isEmpty, isAllJiang(ctx) {            // 将将胡：全是二五八，不用成牌
+            shapes.append(.standard(Decomposition(pair: ctx.winningTile, sets: [])))
+        }
         guard !shapes.isEmpty else { return nil }
+        if ctx.rules.scoring == .riichi { return Riichi.evaluate(ctx, shapes) }
 
         var best: WinEvaluation?
         for shape in shapes {
@@ -90,6 +108,10 @@ public enum Scorer {
             case .cantonese: items = cantonese(ctx, shape)
             case .guobiao: items = guobiao(ctx, shape)
             case .taiwan: items = taiwan(ctx, shape)
+            default:
+                guard let ev = local(ctx, shape) else { continue }
+                if best == nil || ev.pointsPerPayer > best!.pointsPerPayer { best = ev }
+                continue
             }
             let total = items.reduce(0) { $0 + $1.fan }
             let cap = ctx.rules.fanCap
@@ -123,6 +145,8 @@ public enum Scorer {
             return cappedFan * base
         case .taiwan:
             return base * (3 + cappedFan)   // 底 + 台
+        default:
+            return base * max(1, cappedFan)
         }
     }
 

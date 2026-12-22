@@ -151,3 +151,13 @@ python3 Tools/room/make_felt.py MahjongApp/Room                               # 
 - 墙上大字和开场字牌：`python3 Tools/make_menu.py`（需要系统字体“魏碑-简”“兰亭黑-简 特黑”）。头像 `UI/face_me.jpg` 是模拟器里用 `MJ_NOSIGN` + `MJ_CAM` 拍的。
 - 调试：`MJ_PANEL=home|play|online|friend|profile|rules|settings` 跳过开场直接打开，`MJ_COVER=1|2|3` 指定封面，`MJ_TAB=声音` 指定设置页签，`MJ_DEMO=1` 用假战绩看排版（只在模拟器），`MJ_FPS=1` 打印帧率。
 - 免费签名 7 天到期；到期前把 `~/Library/Developer/Xcode/UserData/Provisioning Profiles` 里本游戏那份移走再编译，才会换新的。
+
+## 手搓洗牌、动作和 16 种玩法（v0.6）
+
+- **玩法**：新增日本立直、上海敲麻、武汉红中杠、长沙、杭州、东北、福州、贵阳捉鸡。预设、番型、付分和特有流程在 `MahjongCore/Sources/MahjongCore/LocalRules.swift`，日麻的役和符在 `Riichi.swift`。各地打法不统一，本游戏用的口径写在预设注释和规则页里。已知没做：福州抢金、上海荒庄翻倍、武汉起胡番、日麻赤宝牌和中途流局。
+- **手搓洗牌** `Scene/HandWash.swift`：木桌、八只手搓牌（你的手跟着手指）、码两排叠起来推出去、庄家抛骰子（上滑）。开局设置或“设置 → 牌局”里切换。牌都是扣着的，码牌前把实体就近调换，所以画面连贯，牌序仍由引擎的随机数决定。
+- **木桌** `Tools/room/handtable.py` 自己建模：`blender -b --python Tools/room/handtable.py -- MahjongApp/Room`。Sketchfab 上看中的两个模型作者没有开放下载，没有使用。
+- **牌**：白面绿背双色，牌面传统蓝红绿三色（`Tools/make_tiles.py`）。
+- **动作** `Scene/Choreography.swift`：出牌 10 种、摸牌 7 种，按“抽牌堆”轮换，抽完才重洗；所有人真的一张张理牌。`RealCharacter.setAim` 让身子提前探过去，手没碰到牌之前牌不会动。
+- **隐私**：没亮出来的牌，牌面材质是空白的，不是“转过去看不见”；镜头也限制在绕不到别人牌前面的范围；没胡的人把牌扣着推倒。
+- 调试：`MJ_WASH=1`、`MJ_DISCARD=0…9`、`MJ_DRAW=0…6` 固定手法，`MJ_REACH=1` 打印手和牌的差距，`MJ_STOPREADY=1` 托管到能报听就停。

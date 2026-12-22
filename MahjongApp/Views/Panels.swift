@@ -6,18 +6,18 @@ struct PlayPanel: View {
     var onStart: (RuleSet) -> Void
     var onClose: () -> Void
     @State private var picked: RuleSet?
-    private let upcoming = ["日本立直", "上海敲麻", "武汉红中杠", "长沙麻将", "杭州麻将", "东北麻将", "福州麻将", "贵阳捉鸡"]
     private let cols = Array(repeating: GridItem(.flexible(), spacing: 12), count: 4)
 
     static func color(_ v: VariantID) -> Color {
         switch v {
-        case .sichuanBloodBattle, .hongzhong112, .guobiao: return Flat.red
-        case .guangdongTuidao136, .guangdong100, .cantoneseJiPing: return Flat.green
+        case .sichuanBloodBattle, .hongzhong112, .guobiao, .wuhan, .changsha, .dongbei: return Flat.red
+        case .guangdongTuidao136, .guangdong100, .cantoneseJiPing, .hangzhou, .guiyang, .fuzhou: return Flat.green
         default: return Flat.blue
         }
     }
     static func feature(_ r: RuleSet) -> String {
-        let k = r.bloodBattle ? "血战到底" : r.wildcard != .none ? "红中癞子" : r.minFan > 0 ? "\(r.minFan) 番起胡" : r.allowChi ? "可吃碰杠" : "不能吃"
+        let special: [VariantID: String] = [.riichi: "立直宝牌", .shanghai: "敲牌算花", .wuhan: "红中赖子杠", .changsha: "起手胡扎鸟", .hangzhou: "白板财神", .dongbei: "报听摸宝", .fuzhou: "开金", .guiyang: "捉鸡"]
+        let k = special[r.variant] ?? (r.bloodBattle ? "血战到底" : r.wildcard != .none ? "红中癞子" : r.minFan > 0 ? "\(r.minFan) 番起胡" : r.allowChi ? "可吃碰杠" : "不能吃")
         return "\(r.tileSet.tileCount) 张 · \(k)"
     }
 
@@ -35,15 +35,7 @@ struct PlayPanel: View {
                                 .accessibilityLabel("\(r.name)，\(r.region)，\(r.summary)")
                         }
                     }
-                    Text("正在做").font(.system(size: 15, weight: .heavy)).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 14)
-                    LazyVGrid(columns: cols, spacing: 12) {
-                        ForEach(upcoming, id: \.self) { n in
-                            Text(n).font(.system(size: 14, weight: .semibold)).foregroundStyle(Flat.sub).frame(maxWidth: .infinity, minHeight: 44)
-                                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Flat.ink.opacity(0.05)))
-                                .accessibilityLabel("\(n)，正在做")
-                        }
-                    }
-                    .padding(.bottom, 22)
+                    Color.clear.frame(height: 22)
                 }
                 .padding(.horizontal, 22)
             }
@@ -84,6 +76,7 @@ enum RuleOptions {
 
 struct OptionsView: View {
     @State var rules: RuleSet
+    @AppStorage("handWash") private var handWash = false
     var onStart: (RuleSet) -> Void
 
     private var horses: Binding<Int> {
@@ -92,17 +85,19 @@ struct OptionsView: View {
     private var bases: [Int] { let b = RuleSet.preset(rules.variant).baseScore; return [b, b * 2, b * 5, b * 10] }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 10) {
             Text("\(rules.region) · \(rules.summary)").font(.system(size: 14, weight: .medium)).foregroundStyle(Flat.sub).lineLimit(2)
-            VStack(alignment: .leading, spacing: 14) {
+            ScrollView(.vertical, showsIndicators: false) { VStack(alignment: .leading, spacing: 12) {
                 if rules.supportsHorses {
-                    row("抓马", horseHelp) { Choice(options: [(0, "不抓"), (2, "2"), (4, "4"), (6, "6"), (8, "8"), (1, "一码全中")], pick: horses) }
+                    row(rules.scoring == .changsha ? "扎鸟" : "抓马", horseHelp) { Choice(options: rules.scoring == .changsha ? [(0, "不扎"), (2, "2"), (4, "4"), (6, "6")] : [(0, "不抓"), (2, "2"), (4, "4"), (6, "6"), (8, "8"), (1, "一码全中")], pick: horses) }
                     Rectangle().fill(Flat.line).frame(height: 1)
                 }
-                row("底分", "只记胜负，不能充值，也不能兑换。") { Choice(options: bases.map { ($0, "\($0)") }, pick: $rules.baseScore) }
+                row("洗牌", handWash ? "木桌，四个人一起搓牌、码牌，骰子用手抛" : "自动麻将机洗好升上来，按键掷骰") { Choice(options: [(false, "自动洗牌"), (true, "手搓洗牌")], pick: $handWash) }
+                Rectangle().fill(Flat.line).frame(height: 1)
+                if rules.scoring == .riichi { row("点数", "每人 25000 点，按日麻点数表算。只记胜负，不能充值，也不能兑换。") { EmptyView() } }
+                else { row("底分", "只记胜负，不能充值，也不能兑换。") { Choice(options: bases.map { ($0, "\($0)") }, pick: $rules.baseScore) } }
             }
-            .padding(18).background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Flat.card))
-            Spacer(minLength: 0)
+            .padding(16).background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Flat.card)) }
             Button { onStart(rules) } label: {
                 Text("开局").font(.system(size: 20, weight: .black)).frame(maxWidth: .infinity, minHeight: 54)
             }
@@ -123,6 +118,7 @@ struct OptionsView: View {
     private var horseHelp: String {
         if rules.horseAllHit { return "胡牌后抓 1 张，几点就算中几马，字牌算 10。得分 ×（1 + 中马数）" }
         if rules.horseCount == 0 { return "胡牌后直接结算。" }
+        if rules.scoring == .changsha { return "胡牌后翻 \(rules.horseCount) 张，从庄家数起，落在谁头上谁那份翻倍" }
         return rules.scoring == .hongzhong ? "胡牌后抓 \(rules.horseCount) 张，1、5、9 和红中算中。得分 ×（1 + 中马数）"
                                            : "胡牌后抓 \(rules.horseCount) 张，从庄家数起数到赢家算中。得分 ×（1 + 中马数）"
     }
@@ -195,6 +191,17 @@ struct RulesPanel: View {
             .padding(.horizontal, 16)
         }
     }
+    /// 新玩法各自的特别规矩；各地本来就有不同打法，这里写的是本游戏用的那一套。
+    private static let local: [VariantID: [(String, String)]] = [
+        .riichi: [("立直", "门清听牌时押 1000 点立直，之后不能换牌。第一巡内胡算一发，胡了再翻里宝牌。"), ("振听", "自己打过听的牌，或者放过了能胡的牌，就只能自摸。"), ("宝牌", "翻开的指示牌的下一张是宝牌，每张加一番；开杠再翻一张。宝牌不算役，没有役不能胡。"), ("流局", "听牌的人向没听的人收听牌料，一共 3000。庄家胡或听牌就连庄，每本场加 300。"), ("本版", "没有赤宝牌，不设中途流局，允许食断。")],
+        .shanghai: [("敲牌", "听牌以后要先按“敲”，敲过才能胡，之后不能再换牌。"), ("花", "中发白和八张花都算花，摸到就补。风刻加 1 花，杠也加花。"), ("算分", "（1 + 花数）× 2 的番数次方，20 分封顶，叫一个勒子。"), ("番", "清一色 2 番；混一色、碰碰胡、门前清、大吊车、杠开、抢杠、海底各 1 番；字一色、清碰直接勒子。不带七对。")],
+        .wuhan: [("赖子", "翻开一张，它的下一张是赖子，能当任何牌。"), ("红中杠", "红中不能用来组牌，摸到就单张开杠；赖子也可以这样杠掉。手里有红中不能胡。"), ("开口", "必须吃、碰或明杠过才能胡。"), ("屁胡", "将要二、五、八，手里最多一张赖子当别的用。"), ("大胡", "清一色、将一色、碰碰胡、全求人、杠上开花、抢杠、海底，各 3 番，不限将。"), ("算分", "番数翻倍计，6 番封顶。红中杠、明杠 1 番，赖子杠、暗杠 2 番，没用赖子叫硬胡加 1 番。放炮的多付一倍。")],
+        .changsha: [("起手胡", "发完牌就有四张一样（四喜）、没有二五八（板板胡）、缺一门（缺一色）、两副暗刻（六六顺），当场向三家收分。"), ("小胡", "将要二、五、八，点炮 1 份，自摸 2 份。"), ("大胡", "碰碰胡、清一色、七小对、将将胡、全求人、杠上开花、杠上炮、抢杠、海底，每样 6 份，不限将，可以叠加。"), ("扎鸟", "胡牌后翻牌，从庄家数起落在谁头上，谁那份翻倍。"), ("庄家", "输赢都多一份底。")],
+        .hangzhou: [("财神", "白板是财神，能当任何牌；打出来别人不能吃碰。"), ("胡牌", "只能自摸，可以抢杠。"), ("爆头", "财神做将、别的都成牌了，摸什么都胡，翻一倍。"), ("财飘", "已经爆头还打出一张财神，再摸牌胡，每飘一次再翻一倍。"), ("庄家", "和庄家之间的输赢乘 2，连庄再翻，最多乘 8。")],
+        .dongbei: [("条件", "万条筒三门都要有，要有幺九或字牌，要有刻子（中发白做将也行），还要开过门。"), ("报听", "听牌后先按“听”，报了听才能胡，之后不能换牌。"), ("摸宝", "第一家报听时定一张宝牌，只有报听的人能看。摸到宝直接胡；正好听的就是宝，叫对宝。"), ("算分", "夹胡、自摸、杠开、庄家各 1 番，飘胡、摸宝 2 番，对宝 3 番。没开门的、放炮的多付一番。没报听就点炮，一个人包三家。")],
+        .fuzhou: [("花", "东南西北中发白和八张花都算花，摸到就补。"), ("开金", "补完花翻一张，剩下三张同样的牌是金，能当任何牌。"), ("三金倒", "三张金都在手里，不管牌型直接胡。"), ("金雀 金龙", "两张金做将是金雀，三张金做一副是金龙。"), ("算分", "（5 + 花 + 金 + 杠 + 连庄）× 2，再加特殊胡：金龙 120、金雀 60、三金倒 40、天胡和无花无杠 30、一张花 15。自摸三家都付。"), ("本版", "没有抢金。")],
+        .guiyang: [("缺一门", "胡牌时只能有两门花色。"), ("通行证", "平胡想胡别人打的牌，自己要先有杠；自摸不用。"), ("鸡", "幺鸡每张 1 分。胡牌后翻一张，它的下一张也是鸡；翻到九条，幺鸡变金鸡，翻倍。"), ("冲锋鸡", "全场第一张打出去的幺鸡多算一份；被人碰走就成了责任鸡，打的人多赔一份。"), ("豆", "明杠点杠的人付 3 分，补杠和暗杠三家各付 3 分。没听牌的人，鸡和豆都不算。"), ("查叫", "流局时没听牌的赔给听牌的。")],
+    ]
     private func lines(_ r: RuleSet) -> [(String, String)] {
         var o: [(String, String)] = [("用牌", "\(r.tileSet.tileCount) 张，每人起手 \(r.handSize) 张，庄家多摸一张先打。")]
         o.append(("吃碰", (r.allowChi ? "上家打的牌可以吃，谁打的都能碰、能杠。" : "不能吃，只能碰和杠。")))
@@ -206,7 +213,8 @@ struct RulesPanel: View {
         if r.bloodBattle { o.append(("血战", "一家胡了其余三家接着打，直到三家都胡或者牌摸完。")) }
         if r.wildcard != .none { o.append(("癞子", "红中是癞子，能当任何一张牌用。")) }
         if r.flowersAsBonus { o.append(("花牌", "摸到花牌亮出来，再从牌墙尾补一张。")) }
-        if r.supportsHorses { o.append(("抓马", (r.scoring == .hongzhong ? "胡了以后抓牌，1、5、9 和红中算中马。" : "胡了以后抓牌，从庄家数起数到赢家算中马。") + "每中一马多收一份，张数开桌前自己定。")) }
+        o += Self.local[r.variant] ?? []
+        if r.scoring != .changsha, r.supportsHorses { o.append(("抓马", (r.scoring == .hongzhong ? "胡了以后抓牌，1、5、9 和红中算中马。" : "胡了以后抓牌，从庄家数起数到赢家算中马。") + "每中一马多收一份，张数开桌前自己定。")) }
         return o
     }
 }

@@ -49,11 +49,17 @@ struct RootView: View {
                 DragGesture(minimumDistance: 8)
                     .onChanged { v in
                         guard controller != nil else { return }
+                        let screen = UIScreen.main.bounds.size
+                        if scene.washing {
+                            scene.rub([Float(v.location.x / screen.width), Float(v.location.y / screen.height)], aspect: Float(screen.width / screen.height))
+                            return
+                        }
                         scene.orbit(dx: Float(v.translation.width - lastDrag.width), dy: Float(v.translation.height - lastDrag.height))
                         lastDrag = v.translation
                     }
                     .onEnded { v in
                         lastDrag = .zero
+                        if let c = controller, case .dice = c.phase { c.flickDice([Float(v.predictedEndTranslation.width / 260), Float(-v.predictedEndTranslation.height / 260)]); return }
                         if controller == nil, panel == nil, !splash, abs(v.translation.width) > 40 { turn(v.translation.width < 0 ? 1 : -1) }
                     }
             )
@@ -132,6 +138,7 @@ struct RootView: View {
         Task {
             try? await Task.sleep(for: .seconds(0.32))
             panel = nil
+            scene.setTable(hand: Pref.handWash)
             scene.leaveLobby()
             let c = GameController(rules: r, scene: scene)
             controller = c

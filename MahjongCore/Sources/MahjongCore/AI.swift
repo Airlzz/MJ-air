@@ -44,6 +44,14 @@ public struct MahjongAI: Sendable {
         let wild = view.wildKind
         var kinds = tiles.map(\.kind).filter { $0 != wild }
         if let miss = view.missingSuits[view.seat] { kinds = kinds.filter { $0.suit != miss } }
+        kinds = kinds.filter { !view.rules.loneKongKinds.contains($0) }
+        if view.rules.scoring == .guiyang {          // 贵阳要缺一门：副露里没有、手里最弱的那门当没有
+            let inMelds = Set(view.melds[view.seat].map(\.baseKind.suit))
+            let suits = Set(kinds.map(\.suit)).union(inMelds)
+            if suits.count == 3, let drop = suits.subtracting(inMelds).min(by: { a, b in
+                let x = suitStrength(tiles.filter { $0.kind.suit == a }), y = suitStrength(tiles.filter { $0.kind.suit == b })
+                return x == y ? a.rawValue < b.rawValue : x < y }) { kinds = kinds.filter { $0.suit != drop } }
+        }
         let jokers = wild.map { w in tiles.filter { $0.kind == w }.count } ?? 0
         return HandInfo(counts: TileCounts(kinds), jokers: jokers,
                         meldCount: view.melds[view.seat].count + extraMelds)
@@ -59,7 +67,7 @@ public struct MahjongAI: Sendable {
         var total = 0
         var c = h.counts
         let miss = view.missingSuits[view.seat]
-        for k in rules.tileSet.kinds where k != view.wildKind && k.suit != miss {
+        for k in rules.playableKinds where k != view.wildKind && k.suit != miss {
             if !isConnected(k, counts: h.counts) { continue }
             let left = 4 - visible[k.index]
             if left <= 0 { continue }
@@ -88,6 +96,7 @@ public struct MahjongAI: Sendable {
 
     func threat(of seat: Int, view: PlayerView) -> Double {
         if view.hasWon[seat] || seat == view.seat { return 0 }
+        if view.ready[seat] { return 1 }             // 报了听 / 立直
         let melds = view.melds[seat].count
         var t = [0.05, 0.2, 0.45, 0.75, 0.95][min(melds, 4)]
         let total = Double(view.rules.tileSet.tileCount)
@@ -100,7 +109,8 @@ public struct MahjongAI: Sendable {
     func danger(of kind: TileKind, against seat: Int, view: PlayerView, visible: [Int]) -> Double {
         // 四川：对方定缺的那门花色，他不可能胡
         if let miss = view.missingSuits[seat], kind.suit == miss { return 0 }
-        if kind == view.wildKind { return 0 }
+        if kind == view.wildKind || !view.rules.allowDiscardWin { return 0 }
+        if view.rules.scoring == .riichi, view.discards[seat].contains(where: { $0.kind == kind }) { return 0 }     // 现物
         let left = 4 - visible[kind.index]
         if left <= 0 { return 0.02 }
         var d: Double
@@ -119,6 +129,50 @@ public struct MahjongAI: Sendable {
             d *= kind.suit == meldSuits.first ? 1.6 : 0.4
         }
         return d
+    }
+
+    // MARK: - 各地的特殊要求
+
+    /// 这手牌真正能胡的张数：按这种玩法的全部条件（二五八将、三门齐、起胡番……）算，还要去掉已经看得到的。
+    func liveWaits(_ rest: [Tile], view: PlayerView, visible: [Int], assumeReady: Bool = false) -> Int {
+        let me = view.seat, r = view.rules
+        var n = 0
+        let nat = TileCounts(rest.map(\.kind).filter { $0 != view.wildKind }), j = rest.filter { $0.kind == view.wildKind }.count
+        for k in r.playableKinds where k.suit != view.missingSuits[me] {
+            let left = 4 - visible[k.index]
+            if left <= 0 { continue }
+            var ok = false
+            if r.scoring != .changsha {            // 先看牌型成不成，便宜；长沙将将胡不用成牌，跳过
+                var c2 = nat, j2 = j
+                if k == view.wildKind { j2 += 1 } else { c2[k] += 1 }
+                if !HandAnalyzer.isWinning(c2, jokers: j2, meldCount: view.melds[me].count, rules: r) { continue }
+            }
+            for own in r.allowDiscardWin ? [false, true] : [true] where !ok {
+                var c = WinContext(rules: r, concealed: rest.map(\.kind) + [k], melds: view.melds[me], winningTile: k, selfDraw: own)
+                c.wildKind = view.wildKind; c.missingSuit = view.missingSuits[me]
+                c.seatWind = view.seatWinds[me]; c.roundWind = view.roundWind; c.flowers = view.flowers[me].map(\.kind)
+                c.ready = assumeReady || view.ready[me]; c.isDealer = view.dealer == me; c.loneKongs = view.loneKongs[me].map(\.kind)
+                ok = Scorer.evaluate(c) != nil
+            }
+            if ok { n += left }
+        }
+        return n
+    }
+
+    private func needsOpen(_ r: RuleSet) -> Bool { r.scoring == .wuhan || r.scoring == .dongbei }
+    private func picky(_ r: RuleSet) -> Bool {
+        [.riichi, .wuhan, .changsha, .dongbei, .guiyang, .guobiao].contains(r.scoring) || r.minFan > 0
+    }
+
+    /// 日麻副露以后还有没有役可做。
+    private func riichiOpenOK(view: PlayerView, meld: [TileKind], rest: [Tile]) -> Bool {
+        let groups = view.melds[view.seat].map { $0.tiles.map(\.kind) } + [meld]
+        let value: (TileKind) -> Bool = { $0.suit == .dragon || $0 == view.seatWinds[view.seat] || $0 == view.roundWind }
+        if groups.contains(where: { $0[0] == $0[1] && value($0[0]) }) { return true }
+        let kinds = rest.map(\.kind)
+        if groups.allSatisfy({ $0.allSatisfy { !$0.isTerminalOrHonor } }), kinds.filter(\.isTerminalOrHonor).count <= 2 { return true }
+        let suits = Dictionary(grouping: (groups.flatMap { $0 } + kinds).filter(\.isNumbered), by: \.suit)
+        return suits.values.map(\.count).reduce(0, +) - (suits.values.map(\.count).max() ?? 0) <= 1
     }
 
     // MARK: - 换三张 / 定缺
@@ -198,6 +252,15 @@ public struct MahjongAI: Sendable {
             }
             var score = Double(-s) * 1000 + Double(u) * 12
 
+            if s <= 0, picky(rules) {            // 看着听了，其实胡不了，等于没听
+                let live = liveWaits(rest, view: view, visible: visible, assumeReady: options.readyDiscards.contains(t.id))
+                score += live == 0 ? -900 : Double(live) * 15
+            }
+            if rules.scoring == .dongbei {       // 三门齐、有幺九
+                let all = rest.map(\.kind) + view.melds[view.seat].flatMap { $0.tiles.map(\.kind) }
+                if Set(all.filter(\.isNumbered).map(\.suit)).count < 3 { score -= 1500 }
+                if !all.contains(where: \.isTerminalOrHonor) { score -= 900 }
+            }
             // 癞子绝不随便打
             if t.kind == view.wildKind { score -= 5000 }
             // 字牌、幺九孤张先打
@@ -220,8 +283,24 @@ public struct MahjongAI: Sendable {
     public func chooseTurn(view: PlayerView, options: TurnOptions) -> PlayerDecision {
         if options.canSelfWin { return .selfWin }
         let rules = view.rules
+        if let k = rules.loneKongKinds.first(where: options.kongKinds.contains) { return .kong(k) }          // 红中摸到就杠
+        if rules.scoring == .wuhan, let w = view.wildKind, options.kongKinds.contains(w), view.hand.filter({ $0.kind == w }).count >= 2 { return .kong(w) }
+        if !options.readyDiscards.isEmpty {
+            let visible = view.visibleCounts
+            let ranked = rankDiscards(view: view, options: options).filter { options.readyDiscards.contains($0.tile.id) }
+            if let b = ranked.max(by: { x, y in
+                let f: (Tile) -> Int = { t in liveWaits(view.hand.filter { $0.id != t.id }, view: view, visible: visible, assumeReady: true) }
+                return f(x.tile) < f(y.tile) }), rules.ready == .required || view.wallRemaining > 6 { return .ready(b.tile) }
+        }
+        if rules.scoring == .hangzhou, personality.greed > 0.6, view.wallRemaining > 12, let w = view.wildKind,       // 财飘：爆头了还有多的财神，敢飘的人会飘
+           let one = view.hand.first(where: { $0.kind == w && options.discardable.contains($0.id) }) {
+            let rest = view.hand.filter { $0.id != one.id }
+            var c = WinContext(rules: rules, concealed: rest.map(\.kind) + [.east], melds: view.melds[view.seat], winningTile: .east, selfDraw: true)
+            c.wildKind = w
+            if rest.contains(where: { $0.kind == w }), Scorer.isBaoTou(c) { return .discard(one) }
+        }
         // 杠：不让向听数变差就杠
-        for k in options.kongKinds {
+        for k in options.kongKinds where k != view.wildKind {
             let before = shanten(info(view.hand, view: view), rules: rules)
             var rest = view.hand
             let isAdded = view.melds[view.seat].contains { $0.kind == .pong && $0.baseKind == k }
@@ -248,11 +327,14 @@ public struct MahjongAI: Sendable {
             var rest = view.hand
             rest.removeAll { $0.kind == tile.kind }
             let s1 = shanten(info(rest, view: view, extraMelds: 1), rules: rules)
-            if s1 <= s0 || rules.scoring == .sichuan { return .claim(.kong) }
+            if rules.scoring != .riichi, s1 <= s0 || rules.scoring == .sichuan { return .claim(.kong) }
         }
         if options.contains(.pong) {
             let s1 = bestShantenAfterClaim(view: view, remove: [tile.kind, tile.kind])
             let pairs = before.counts.c.filter { $0 >= 2 }.count
+            let mayOpen = rules.scoring != .riichi || riichiOpenOK(view: view, meld: [tile.kind, tile.kind, tile.kind], rest: view.hand.filter { $0.kind != tile.kind })
+            if !mayOpen { return .pass }
+            if needsOpen(rules), !view.melds[view.seat].contains(where: { !$0.isConcealed }), s1 <= s0 { return .claim(.pong) }
             let valueTile = tile.kind.suit == .dragon || tile.kind == view.seatWinds[view.seat] || tile.kind == view.roundWind
             if s1 < s0 { return .claim(.pong) }
             if s1 == s0 && (pairs >= 4 || (valueTile && rules.scoring == .cantonese)) && personality.aggression > 0.3 {
@@ -263,6 +345,8 @@ public struct MahjongAI: Sendable {
             if case .chi(let start) = opt {
                 let need = (start.rank..<(start.rank + 3)).map { TileKind(start.suit, $0) }.filter { $0 != tile.kind }
                 let s1 = bestShantenAfterClaim(view: view, remove: need)
+                if rules.scoring == .riichi, !riichiOpenOK(view: view, meld: [start, TileKind(start.index + 1), TileKind(start.index + 2)], rest: view.hand.filter { !need.contains($0.kind) }) { continue }
+                if needsOpen(rules), !view.melds[view.seat].contains(where: { !$0.isConcealed }), s1 <= s0, view.wallRemaining < view.rules.tileSet.tileCount * 6 / 10 { return .claim(opt) }
                 if s1 < s0 && (s1 <= 2 || personality.aggression > 0.7) { return .claim(opt) }
             }
         }

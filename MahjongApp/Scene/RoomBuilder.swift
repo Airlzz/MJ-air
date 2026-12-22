@@ -13,6 +13,8 @@ enum RoomBuilder {
         let windLabels: [ModelEntity]      // 中控台上的 东南西北
         let diceAnchor: Entity             // 骰子仓中心
         let environment: EnvironmentResource?
+        let console: Entity                // 自动桌的中控台整体
+        let handTable: Entity              // 手搓用的折叠木桌和圆凳
     }
 
     // MARK: 资源
@@ -153,7 +155,12 @@ enum RoomBuilder {
         cloth.position = [0, top, 0]
         root.addChild(cloth)
 
-        let console = buildConsole(top: top, parent: root)
+        let consoleRoot = Entity()
+        root.addChild(consoleRoot)
+        let console = buildConsole(top: top, parent: consoleRoot)
+        let hand = await buildHandTable()
+        root.addChild(hand)
+        addReflection(of: hand, to: hand)
 
         // 大圆灯的直射光（投出牌和手的影子）；其余光照都来自环境图
         let spot = Entity()
@@ -165,7 +172,49 @@ enum RoomBuilder {
         root.addChild(spot)
 
         return Handles(root: root, turnLights: console.lights, windLabels: console.labels, diceAnchor: console.dice,
-                       environment: await envTask)
+                       environment: await envTask, console: consoleRoot, handTable: hand)
+    }
+
+    /// 折叠木桌（Tools/room/handtable.py 建模）。
+    private static func buildHandTable() async -> Entity {
+        guard let u = url("handtable", "usdc"), let e = try? await Entity(contentsOf: u) else { return Entity() }
+        func wood(_ n: String, _ rough: Float) async -> PhysicallyBasedMaterial {
+            var m = pbr(UIColor(white: 0.80, alpha: 1), roughness: rough, clearcoat: 0.35)
+            if let t = await texture(n) { m.baseColor = .init(tint: UIColor(white: 0.80, alpha: 1), texture: .init(t)) }
+            m.textureCoordinateTransform = .init(scale: [1.6, 1.6])
+            return m
+        }
+        let mats: [String: PhysicallyBasedMaterial] = [
+            "oak": await wood("ht_oak", 0.42), "walnut": await wood("ht_walnut", 0.34),
+            "steel": live("steel"), "black": live("black"), "ink": pbr(UIColor(white: 0.03, alpha: 1), roughness: 0.6),
+            "under": pbr(UIColor(red: 0.12, green: 0.08, blue: 0.05, alpha: 1), roughness: 0.8),
+            "rubber": pbr(UIColor(red: 0.42, green: 0.05, blue: 0.05, alpha: 1), roughness: 0.55), "rubberk": pbr(UIColor(white: 0.03, alpha: 1), roughness: 0.6),
+        ]
+        func assign(_ x: Entity, _ inherited: String) {
+            let n = x.name.hasPrefix("ht__") ? x.name : inherited
+            if var mc = x.components[ModelComponent.self] {
+                let m = mats[n.components(separatedBy: "__").dropFirst().first?.components(separatedBy: "_").first ?? ""] ?? pbr(.brown, roughness: 0.5)
+                mc.materials = mc.materials.map { _ in m }
+                x.components.set(mc)
+                x.components.set(GroundingShadowComponent(castsShadow: true))
+            }
+            for c in x.children { assign(c, n) }
+        }
+        assign(e, "")
+        let holder = Entity()
+        holder.addChild(e)
+        return holder
+    }
+
+    /// 换桌子：自动机桌（中控台 + 老板椅），或者手搓木桌（圆凳）。
+    static func use(_ h: Handles, hand: Bool) {
+        h.console.isEnabled = !hand
+        h.handTable.isEnabled = hand
+        func walk(_ e: Entity) {
+            if ["rt__rim", "rt__shell", "rt__gold"].contains(where: e.name.hasPrefix) || e.name.hasPrefix("chairs__") { e.isEnabled = !hand }
+            e.children.forEach(walk)
+        }
+        walk(h.root)
     }
 
     /// 抛光地砖的倒影：把房间上下翻转一份放到地面以下，地砖做成略微透光，就能看见清晰的倒影。

@@ -24,6 +24,10 @@ protocol TablePerson: AnyObject {
     func setInterest(_ p: SIMD3<Float>?)
     /// 身子往后靠（负）或往前凑（正），过几秒自己恢复。
     func setPosture(_ lean: Float, seconds: Float)
+    /// 手接下来要去的地方：身子提前探过去，不然手够不着。
+    func setAim(_ p: SIMD3<Float>?, side: Int)
+    /// 指尖离它该捏的地方还差多少。
+    func reachGap(_ side: Int) -> Float
     var habit: Habit { get }
 }
 
@@ -53,6 +57,8 @@ extension Character: TablePerson {
     func setRaise(_ side: Int, _ amount: Float) {}
     func setInterest(_ p: SIMD3<Float>?) {}
     func setPosture(_ lean: Float, seconds: Float) {}
+    func setAim(_ p: SIMD3<Float>?, side: Int) {}
+    func reachGap(_ side: Int) -> Float { 0 }
     var habit: Habit { Habit() }
 }
 
@@ -83,6 +89,12 @@ final class RealCharacter: TablePerson {
     }
     private var j = Joints()
     private var lean: Float = 0.1
+    private static let logReach = ProcessInfo.processInfo.environment["MJ_REACH"] != nil      // 调试：手没跟上牌时打印差距
+    private var aims: [SIMD3<Float>?] = [nil, nil]
+    private var rise: Float = 0, riseVel: Float = 0, stretch: [Float] = [1, 1]
+    private var gaps: [Float] = [0, 0]
+    func setAim(_ p: SIMD3<Float>?, side: Int) { aims[side] = p }
+    func reachGap(_ side: Int) -> Float { gaps[side] }
     private var headTurn = simd_quatf(angle: 0, axis: [0, 1, 0])
     private var firstPerson = false
     private var breathe: Float = 0
@@ -549,11 +561,24 @@ final class RealCharacter: TablePerson {
         }
 
         // 前倾：手要够得越远，身子探得越多
-        var need: Float = 0
-        let shoulderRest = SIMD3<Float>(0, 1.0, 0.74)
-        for e in effectors {
-            let t = seatRot.inverse.act(e.position(relativeTo: nil))
-            need = max(need, simd_length(SIMD2(t.x - shoulderRest.x, t.z - shoulderRest.z)))
+        // 两只手各自正要去的地方：算出“刚好够到”要弯多少腰；弯到头还差，就欠起身子
+        let hip = seatPos(j.spine1 >= 0 ? j.spine1 : j.spine)
+        var wantLean: Float = 0, wantRise: Float = 0
+        if !firstPerson {
+            for s in 0..<2 {
+                let p = aims[s] ?? effectors[s].position(relativeTo: nil)
+                if raise[s] > 0.3 { continue }
+                let t = seatRot.inverse.act(p) + SIMD3<Float>(0, 0.055, 0.045)
+                let arm = seatPos(j.upper[s]) - hip
+                let len = 0.93 * (simd_length(seatPos(j.fore[s]) - seatPos(j.upper[s])) + simd_length(seatPos(j.hand[s]) - seatPos(j.fore[s])))
+                var th: Float = 0
+                // 牌在自己面前时坐着就行（左右够不着靠转身）；越往桌子对面才弯得越多
+                let most: Float = 0.24 + 0.54 * min(1, max(0, (0.36 - t.z) / 0.26))
+                while th < most, simd_length(hip + simd_quatf(angle: -th, axis: [1, 0, 0]).act(arm) - t) > len { th += 0.03 }
+                var up: Float = 0
+                if th >= 0.76 { while up < 0.40, simd_length(hip + SIMD3(0, 0.22 * up, -up) + simd_quatf(angle: -th, axis: [1, 0, 0]).act(arm) - t) > len { up += 0.02 } }
+                wantLean = max(wantLean, th); wantRise = max(wantRise, up)
+            }
         }
         postureLeft -= dt
         if postureLeft <= 0 { postureGoal = 0 }
@@ -563,10 +588,12 @@ final class RealCharacter: TablePerson {
             shiftGoal = SIMD3(Float.random(in: -0.045...0.045), Float.random(in: -0.06...0.06), Float.random(in: -0.04...0.07)) * habit.sway
         }
         Self.spring(&shift, &shiftVel, to: shiftGoal, 1.8, dt)
-        let target = max(0.08 + shift.z + postureGoal, min(0.6, (need - 0.40) * 1.2))
+        let target = max(0.08 + shift.z + postureGoal, wantLean)
         let h = min(dt, 0.05)
-        leanVel += ((target - lean) * 64 - leanVel * 16) * h
+        leanVel += ((target - lean) * 110 - leanVel * 21) * h
         lean += leanVel * h
+        riseVel += ((wantRise - rise) * 90 - riseVel * 19) * h
+        rise += riseVel * h
         let breath = sin(breathe * 1.45 + phase) * 0.011 + drift(1) * 0.010 * habit.sway
         // 伸哪只手，肩膀就跟着送过去
         var reachOut: [Float] = [0, 0]
@@ -580,6 +607,12 @@ final class RealCharacter: TablePerson {
         applyModelRotation(leanJoint, simd_quatf(angle: -(lean + breath), axis: simd_normalize(leanAxis))
                            * simd_quatf(angle: twist, axis: upAxis) * simd_quatf(angle: shift.x + drift(3) * 0.010 * habit.sway, axis: sideAxis), M)
 
+        if rise > 0.002 {
+            let up = model.convert(direction: [0, 0.22, -1], from: root) * rise
+            let pr = parent[leanJoint] >= 0 ? rot(M[parent[leanJoint]]) : simd_quatf(angle: 0, axis: [0, 1, 0])
+            local[leanJoint].translation += pr.inverse.act(up)
+        }
+
         poseFingers(dt: dt)
         if !firstPerson { poseFace(dt: dt) }
 
@@ -592,6 +625,10 @@ final class RealCharacter: TablePerson {
             if let l = lastHand[s], dt > 0.0005 { handVel[s] += ((p - l) / dt - handVel[s]) * min(1, dt * 16) }
             lastHand[s] = p
             solveArm(s)
+            if pinchGoal[s] > 0.5, let q = pinchPoint(s) {
+                gaps[s] = simd_length(q - (p - [0, 0.022, 0]))
+                if Self.logReach, gaps[s] > 0.03 { print(String(format: "MJ gap seat %d %.0fmm lean %.2f z %.2f", Int(seatRot.angle / 1.5), gaps[s] * 1000, lean, p.z)) }
+            } else { gaps[s] = 0 }
         }
 
         // 头：转向关注点（限制幅度）
@@ -637,6 +674,12 @@ final class RealCharacter: TablePerson {
     }
 
     private func solveArm(_ s: Int) {
+        // 第一人称看不到身子，够不着就让手臂伸长一点；别人最多拉伸一成
+        let goal = seatRot.inverse.act(effectors[s].position(relativeTo: nil)) + SIMD3<Float>(0, 0.055, 0.045)
+        let reach0 = simd_length(seatPos(j.fore[s]) - seatPos(j.upper[s])) + simd_length(seatPos(j.hand[s]) - seatPos(j.fore[s]))
+        let k = max(1, min(firstPerson ? 2.9 : 1.10, simd_length(goal - seatPos(j.upper[s])) / (0.94 * reach0)))
+        stretch[s] += (k - stretch[s]) * 0.7
+        if stretch[s] > 1.001 { local[j.fore[s]].translation *= stretch[s]; local[j.hand[s]].translation *= stretch[s] }
         let S = seatPos(j.upper[s])
         let E0 = seatPos(j.fore[s])
         let W0 = seatPos(j.hand[s])

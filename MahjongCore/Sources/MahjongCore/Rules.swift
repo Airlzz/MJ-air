@@ -69,6 +69,14 @@ public enum ScoringSystem: String, Codable, Sendable, Hashable {
     case cantonese        // 广东鸡平胡 / 港式台番
     case guobiao          // 国标麻将 81 番
     case taiwan           // 台湾十六张
+    case riichi           // 日本立直
+    case shanghai         // 上海敲麻
+    case wuhan            // 武汉红中赖子杠
+    case changsha         // 长沙麻将
+    case hangzhou         // 杭州麻将
+    case dongbei          // 东北（哈尔滨）麻将
+    case fuzhou           // 福州麻将
+    case guiyang          // 贵阳捉鸡
 }
 
 public enum VariantID: String, Codable, Sendable, CaseIterable, Hashable, Identifiable {
@@ -80,8 +88,25 @@ public enum VariantID: String, Codable, Sendable, CaseIterable, Hashable, Identi
     case hongKongOldStyle
     case guobiao
     case taiwan16
+    case riichi
+    case shanghai
+    case wuhan
+    case changsha
+    case hangzhou
+    case dongbei
+    case fuzhou
+    case guiyang
 
     public var id: String { rawValue }
+}
+
+/// 听牌要不要声明。
+public enum ReadyRule: String, Codable, Sendable, Hashable {
+    case none
+    /// 必须先报听（敲牌）才能胡；报了就不能换牌。
+    case required
+    /// 日本立直：门清听牌可以押一根棒子，不立直也能胡。
+    case riichi
 }
 
 /// 一套完整规则。所有玩法差异都集中在这里，引擎和 AI 只看这个结构。
@@ -117,6 +142,15 @@ public struct RuleSet: Codable, Sendable, Hashable {
     public var bloodBattle: Bool = false         // 血战到底：一家胡后其余继续
     public var flowersAsBonus: Bool = false      // 花牌补花
 
+    public var ready: ReadyRule = .none
+    public var dragonsAsFlowers: Bool = false    // 中发白当花（上海、福州）
+    public var windsAsFlowers: Bool = false      // 东南西北当花（福州）
+    public var openGold: Bool = false            // 补完花再翻一张定金牌（福州）
+    /// 摸到就能单张开杠的牌（武汉的红中）；赖子也可以这样杠掉。
+    public var loneKongKinds: [TileKind] = []
+    public var treasure: Bool = false            // 宝牌：第一家报听后定宝（东北）
+    public var openingWins: Bool = false         // 起手胡（长沙）
+
     // 计分参数
     public var minFan: Int = 0                   // 起胡番
     public var fanCap: Int = 0                   // 封顶番，0 = 不封顶
@@ -146,10 +180,18 @@ public struct RuleSet: Codable, Sendable, Hashable {
     /// 这种玩法能不能抓马（四川血战、国标、台湾没有这个规矩）。
     public var supportsHorses: Bool {
         switch scoring {
-        case .hongzhong, .guangdongTuidao, .cantonese: return true
-        case .sichuan, .guobiao, .taiwan: return false
+        case .hongzhong, .guangdongTuidao, .cantonese, .changsha: return true
+        default: return false
         }
     }
+
+    /// 摸到要亮出来补张的牌。
+    public func isBonus(_ k: TileKind) -> Bool {
+        guard flowersAsBonus else { return false }
+        return k.isFlower || (dragonsAsFlowers && k.suit == .dragon) || (windsAsFlowers && k.suit == .wind)
+    }
+    /// 真正拿来组牌的种类。
+    public var playableKinds: [TileKind] { tileSet.kinds.filter { !isBonus($0) && !loneKongKinds.contains($0) } }
 
     /// 抓马设置的文字说明。
     public var horseText: String {
@@ -177,6 +219,14 @@ public extension RuleSet {
         case .hongKongOldStyle: return .hongKong
         case .guobiao: return .guobiao
         case .taiwan16: return .taiwan
+        case .riichi: return .riichi
+        case .shanghai: return .shanghai
+        case .wuhan: return .wuhan
+        case .changsha: return .changsha
+        case .hangzhou: return .hangzhou
+        case .dongbei: return .dongbei
+        case .fuzhou: return .fuzhou
+        case .guiyang: return .guiyang
         }
     }
 

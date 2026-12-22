@@ -12,6 +12,8 @@ struct SeatModel {
     var flowers: [Tile] = []
     var winTiles: [Tile] = []
     var revealed = false
+    /// 推倒但扣着（没胡的人不亮牌）。
+    var folded = false
 }
 
 enum CameraMode: Int, CaseIterable, Identifiable {
@@ -42,12 +44,12 @@ final class TableScene {
 
     private(set) var entities: [Int: Entity] = [:]
     private(set) var tiles: [Int: Tile] = [:]
-    private var dice: [Entity] = []
+    var dice: [Entity] = []
     private let tilesRoot = Entity()
 
     var seats = Array(repeating: SeatModel(), count: 4) { didSet { facesDirty = true } }
     var horses: [Tile] = [] { didSet { facesDirty = true } }
-    private var facesDirty = true
+    var facesDirty = true
     private var shownFaces: Set<Int> = []
     var horseHits: Set<Int> = []
     var humanSeat = 0
@@ -75,6 +77,19 @@ final class TableScene {
     var lobbyTicket = 0
     var coverSettled: TimeInterval = 0
     var fovGoal: Float = 48
+    // 手搓桌（见 HandWash.swift）
+    private(set) var handTable = false
+    var washing = false
+    var washTouch: SIMD3<Float>?
+    var washTouchAt: TimeInterval = -9
+    var diceThrow: CheckedContinuation<SIMD2<Float>?, Never>?
+    // 动作花样：每人每种动作一副“牌堆”，抽完再洗，不会连着重复（见 Choreography.swift）
+    var decks: [String: [Int]] = [:]
+    var lastPick: [String: Int] = [:]
+    var drawnOnTop: Set<Int> = []            // 刚摸的牌横搁在手牌上面
+    var sideways: Set<Int> = []              // 下一张要横着打（立直）
+    var openIDs: Set<Int> = []               // 牌墙里翻开的指示牌
+    let sticks = Entity()
     // 小动作：每个座位同一时间最多一个，正式动作一来就让路
     var gestures: [Task<Void, Never>?] = [nil, nil, nil, nil]
     var fiddled: [Set<Int>] = [[], [], [], []]           // 正被小动作挪动的牌，排版时先不管
@@ -178,6 +193,8 @@ final class TableScene {
             }
         }
         receiveLight(handles.root)
+        root.addChild(sticks)
+        setTable(hand: Pref.handWash)
         for c in characters { receiveLight(c.body) }
         var last = animator.time
         animator.every { [weak self] now in
@@ -192,6 +209,17 @@ final class TableScene {
             self.refreshFaces()
             self.fidget(now)
             return true
+        }
+    }
+
+    /// 换桌子。手搓桌没有骰子仓，骰子搁在桌面上。
+    func setTable(hand: Bool) {
+        guard let room else { return }
+        handTable = hand
+        RoomBuilder.use(room, hand: hand)
+        for (i, d) in dice.enumerated() {
+            d.setParent(hand ? root : room.diceAnchor)
+            d.position = hand ? [Float(i) * 0.024 - 0.012, Dim.tableY + 0.008, 0.01 * Float(i)] : [i == 0 ? -0.014 : 0.014, 0.008, i == 0 ? 0.004 : -0.004]
         }
     }
 
@@ -219,12 +247,12 @@ final class TableScene {
     private func refreshFaces() {
         guard facesDirty else { return }
         facesDirty = false
-        var show = Set(horses.map(\.id))
+        var show = Set(horses.map(\.id)).union(openIDs)
         for (s, m) in seats.enumerated() {
             let open = m.discards + m.flowers + m.winTiles + m.melds.filter { !$0.isConcealed || s == humanSeat }.flatMap(\.tiles)
-                + (m.revealed || s == humanSeat ? m.hand + (m.drawn.map { [$0] } ?? []) : [])
+                + ((m.revealed && !m.folded) || s == humanSeat ? m.hand + (m.drawn.map { [$0] } ?? []) : [])
             show.formUnion(open.map(\.id))
-            if m.revealed { show.formUnion(m.melds.flatMap { $0.tiles.map(\.id) }) }
+            if m.revealed && !m.folded { show.formUnion(m.melds.flatMap { $0.tiles.map(\.id) }) }
         }
         for id in show.symmetricDifference(shownFaces) {
             if let e = entities[id] { factory.setFace(e, show.contains(id) ? tiles[id]?.kind : nil) }
@@ -328,7 +356,7 @@ final class TableScene {
 
         // 手牌
         let handZ: Float = isHuman ? 0.405 : 0.392
-        let rot: simd_quatf = m.revealed ? Self.faceUp : (isHuman ? Self.humanLean : Self.upright)
+        let rot: simd_quatf = m.revealed ? (m.folded ? Self.faceDown : Self.faceUp) : (isHuman ? Self.humanLean : Self.upright)
         let y: Float = m.revealed ? D / 2 + 0.0003 : H / 2 + 0.0004
         var x: Float = -0.31 + W / 2
         for t in m.hand {
@@ -346,7 +374,11 @@ final class TableScene {
             var yy = y
             var zz = handZ
             if isHuman && !m.revealed && (d.id == selected || raised.contains(d.id)) { yy += 0.014; zz -= 0.004 }
-            out[d.id] = world(seat, [x, yy, m.revealed ? 0.39 : zz], rot)
+            if drawnOnTop.contains(d.id), !m.revealed {          // 有人习惯把刚摸的牌横搁在手牌上面
+                out[d.id] = world(seat, [x - W * 3.2, H + D / 2 + 0.001, zz], simd_quatf(angle: .pi / 2, axis: [0, 1, 0]) * Self.faceDown)
+            } else {
+                out[d.id] = world(seat, [x, yy, m.revealed ? 0.39 : zz], rot)
+            }
             x += W
         }
         // 胡的牌（血战到底：横放在手牌右边）
@@ -369,11 +401,11 @@ final class TableScene {
             }
         }
 
-        // 花牌：左手边
+        // 花牌：排在自己手牌前面，一排放不下就叠上去（放在左手边会压到邻家的碰杠）
         for (k, t) in m.flowers.enumerated() {
-            let px = -0.392 + Float(k % 4) * W * 0.98
-            let py = D / 2 + Float(k / 4) * D + 0.0003
-            out[t.id] = world(seat, [px, py, 0.345], Self.faceUp)
+            let px = -0.295 + Float(k % 9) * W * 0.99
+            let py = D / 2 + Float(k / 9) * D + 0.0003
+            out[t.id] = world(seat, [px, py, isHuman ? 0.350 : 0.346], Self.faceUp)
         }
         return out
     }
@@ -400,6 +432,9 @@ final class TableScene {
 
     /// 收牌入机 → 洗牌 → 从桌面升起四道牌墙。
     func playShuffleAndBuild(wallTiles: [Tile], dealer: Int, dice values: [Int]) async {
+        drawnOnTop = []; sideways = []; openIDs = []
+        for c in Array(sticks.children) { c.removeFromParent() }
+        if handTable { await handShuffleAndBuild(wallTiles: wallTiles, dealer: dealer, dice: values); return }
         let onTable = entities.values.filter { $0.position.y > Dim.tableY - 0.05 }
         if !onTable.isEmpty {
             SoundEngine.shared.play(.pushTiles)
@@ -464,7 +499,8 @@ final class TableScene {
     }
 
     /// 掷骰：镜头推近骰仓，庄家伸手按骰子键，骰子在罩子里翻滚停下，镜头再收回。
-    func rollDice(_ values: [Int], dealer: Int = 0) async {
+    func rollDice(_ values: [Int], dealer: Int = 0, byHand flick: SIMD2<Float>? = nil) async {
+        if handTable { await throwDice(values, dealer: dealer, flick: flick); return }
         let saved = cameraMode
         let top = Dim.tableY
         animator.launch(camera, to: Self.look(from: [0.05, top + 0.16, 0.24], at: [0, top + 0.01, -0.01]),
@@ -560,9 +596,10 @@ final class TableScene {
         return world(seat, [x, D / 2 + 0.0003, z], simd_quatf(angle: yaw, axis: [0, 1, 0]) * Self.faceUp)
     }
 
-    /// 流局/结束时所有人摊牌。
-    func revealAll(hands: [[Tile]]) {
+    /// 一局结束：胡的人和要验牌的人摊开，其余的人把牌扣着推倒，不给看。
+    func revealAll(hands: [[Tile]], show: Set<Int>) {
         for s in 0..<4 where !seats[s].revealed {
+            seats[s].folded = !show.contains(s) && s != humanSeat
             settle(s)
             seats[s].hand = hands[s].sortedForHand(wildcard: wildKind)
             seats[s].drawn = nil
@@ -599,6 +636,9 @@ final class TableScene {
 
     // MARK: - 相机
 
+    /// 别家手牌立在离桌心 39 厘米处、背朝桌心。镜头横向不超过 34 厘米，就永远在牌的背面这一侧。
+    static let peek: Float = 0.34
+
     func cameraTransform(_ mode: CameraMode) -> Transform {
         if let d = Self.debugCamera { fovGoal = d.1; return d.0 }
         let top = Dim.tableY
@@ -610,11 +650,11 @@ final class TableScene {
         case .overhead:
             return Self.look(from: [0, top + 1.16, 0.30], at: [0, top, 0.02])
         case .cinematic:
-            return Self.look(from: [0.95, top + 0.62, 1.05], at: [0, top, 0.02])
+            return Self.look(from: [0.33, top + 0.62, 0.66], at: [-0.10, top, -0.04])
         case .free:
             let p = SIMD3<Float>(sin(orbitYaw) * cos(orbitPitch), sin(orbitPitch), cos(orbitYaw) * cos(orbitPitch)) * orbitDistance
-            // 镜头别穿墙、别钻进吊顶
-            let eye = simd_clamp(p + [0, top, 0], [-2.35, 0.25, -2.0], [4.6, 2.6, 2.15])
+            // 只能在自己这边和桌子正上方转，绕不到别人的牌前面去
+            let eye = simd_clamp(p + [0, top, 0], [-Self.peek, top + 0.25, -Self.peek], [Self.peek, 2.6, 0.72])
             return Self.look(from: eye, at: [0, top, 0])
         }
     }
@@ -663,7 +703,7 @@ final class TableScene {
             orbitYaw = atan2(p.x, p.z)
         }
         cameraMode = mode
-        if humanSeat < characters.count { characters[humanSeat].setFirstPerson(mode.isFirstPerson) }
+        if humanSeat < characters.count { characters[humanSeat].setFirstPerson(true) }          // 牌局里哪个视角都不画自己的头，免得挡牌
         fovGoal = mode == .overhead ? 50 : mode == .lookUp ? 64 : 48
         let tr = cameraTransform(mode)
         if animated {

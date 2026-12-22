@@ -56,6 +56,25 @@ struct SettlementView: View {
         }
     }
 
+    private var bird: Bool { controller.rules.scoring == .changsha }
+    /// 各地叫法：番、台、分、份。
+    private var unit: String {
+        switch controller.rules.scoring {
+        case .taiwan: return "台"
+        case .fuzhou, .guiyang: return "分"
+        case .changsha: return "份"
+        default: return "番"
+        }
+    }
+    private func total(_ w: WinRecord) -> String {
+        let e = w.evaluation
+        switch controller.rules.scoring {
+        case .riichi: return [Riichi.limitName(fan: e.totalFan, fu: e.fu), "\(e.totalFan) 番 \(e.fu) 符"].compactMap { $0 }.joined(separator: " · ")
+        case .shanghai, .fuzhou, .guiyang: return "\(e.pointsPerPayer) 分"
+        default: return "\(e.cappedFan) \(unit)"
+        }
+    }
+
     func winRow(_ w: WinRecord) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
@@ -63,7 +82,7 @@ struct SettlementView: View {
                 Text(w.isRobKong ? "抢杠胡" : w.isSelfDraw ? "自摸" : "胡 \(controller.names[w.fromSeat ?? 0]) 的牌")
                     .font(.system(size: 13)).foregroundStyle(.white.opacity(0.75))
                 Spacer()
-                Text("\(w.evaluation.cappedFan) 番").font(.system(size: 15, weight: .heavy)).foregroundStyle(gold)
+                Text(total(w)).font(.system(size: 15, weight: .heavy)).foregroundStyle(gold)
             }
             HStack(spacing: 1.5) {
                 ForEach(w.melds) { m in
@@ -76,11 +95,11 @@ struct SettlementView: View {
                 tileImage(w.tile.kind).padding(.leading, 6)
                     .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(gold, lineWidth: 1.5).padding(.leading, 6))
             }
-            FlowText(items: w.evaluation.items.map { "\($0.name) \($0.fan)番" }
-                     + (w.horses.isEmpty ? [] : [w.horsePoints > 0 ? "中 \(w.horsePoints) 马 ×\(w.horsePoints + 1)" : "没中马"]))
+            FlowText(items: w.evaluation.items.map { $0.fan > 0 ? "\($0.name) \($0.fan)\(unit)" : $0.name }
+                     + (w.horses.isEmpty ? [] : [bird ? (w.horsePoints > 0 ? "中 \(w.horsePoints) 鸟" : "没中鸟") : w.horsePoints > 0 ? "中 \(w.horsePoints) 马 ×\(w.horsePoints + 1)" : "没中马"]))
             if !w.horses.isEmpty {
                 HStack(spacing: 4) {
-                    Text("抓马").font(.system(size: 12, weight: .bold)).foregroundStyle(gold)
+                    Text(bird ? "扎鸟" : "抓马").font(.system(size: 12, weight: .bold)).foregroundStyle(gold)
                     let hit = Set(w.horseHits.map(\.id))
                     ForEach(w.horses) { t in
                         tileImage(t.kind)
@@ -103,9 +122,9 @@ struct SettlementView: View {
 struct FlowText: View {
     let items: [String]
     var body: some View {
-        HStack(spacing: 6) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 84, maximum: 170), spacing: 6, alignment: .leading)], alignment: .leading, spacing: 5) {
             ForEach(items, id: \.self) { s in
-                Text(s).font(.system(size: 12, weight: .semibold))
+                Text(s).font(.system(size: 12, weight: .semibold)).lineLimit(1).fixedSize()
                     .padding(.horizontal, 7).padding(.vertical, 3)
                     .background(Capsule().fill(Color(red: 0.7, green: 0.25, blue: 0.1).opacity(0.7)))
             }

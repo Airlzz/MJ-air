@@ -94,7 +94,7 @@ struct HUDView: View {
                 Text(controller.rules.name).font(.system(size: 15, weight: .bold, design: .serif))
                 HStack(spacing: 8) {
                     Text("第 \(controller.handNumber) 局")
-                    if controller.rules.scoring == .cantonese {
+                    if [.cantonese, .riichi].contains(controller.rules.scoring) {
                         Text("\(controller.roundWind.name.prefix(1))风圈")
                     }
                     Text("余 \(max(0, controller.wallRemaining)) 张")
@@ -104,6 +104,17 @@ struct HUDView: View {
             }
             .padding(.horizontal, 12).padding(.vertical, 6)
             .background(RoundedRectangle(cornerRadius: 10).fill(.black.opacity(0.45)))
+            if let first = controller.keyTiles.first {
+                HStack(spacing: 4) {
+                    Text(first.label).font(.system(size: 12, weight: .bold))
+                    ForEach(controller.keyTiles) { k in
+                        Image(uiImage: TileFaceRenderer.uiImage(k.kind)).resizable().frame(width: 23, height: 31).clipShape(RoundedRectangle(cornerRadius: 3))
+                    }
+                }
+                .padding(.horizontal, 8).padding(.vertical, 4)
+                .background(RoundedRectangle(cornerRadius: 10).fill(.black.opacity(0.45)))
+                .accessibilityElement(children: .ignore).accessibilityLabel(controller.keyTiles.map { "\($0.label)\($0.kind.name)" }.joined(separator: "，"))
+            }
             Spacer()
             Menu {
                 ForEach(CameraMode.menuOrder) { m in
@@ -133,13 +144,13 @@ struct HUDView: View {
     // MARK: 座位信息
 
     func badgePosition(_ seat: Int, _ size: CGSize) -> CGPoint {
-        if let a = controller.scene.badgeAnchor(seat, aspect: Float(size.width / max(1, size.height))) {
+        if seat != 0, let a = controller.scene.badgeAnchor(seat, aspect: Float(size.width / max(1, size.height))) {
             return CGPoint(x: min(size.width - 70, max(70, CGFloat(a.x) * size.width)), y: min(size.height - 40, max(80, CGFloat(a.y) * size.height)))
         }
         switch seat {
         case 0: return CGPoint(x: 86, y: size.height * 0.60)
         case 1: return CGPoint(x: size.width - 86, y: size.height * 0.36)
-        case 2: return CGPoint(x: size.width * (controller.scene.cameraMode == .lookUp ? 0.375 : 0.5), y: 34)
+        case 2: return CGPoint(x: size.width * (controller.scene.cameraMode == .lookUp ? 0.425 : 0.5), y: 34)
         default: return CGPoint(x: 86, y: size.height * 0.36)
         }
     }
@@ -183,6 +194,10 @@ struct HUDView: View {
                     Text("缺\(m.name)").font(.system(size: 11, weight: .bold)).padding(.horizontal, 5)
                         .background(Capsule().fill(Color(red: 0.6, green: 0.1, blue: 0.1)))
                 }
+                if controller.readySeats.contains(s) {
+                    Text(controller.readyWord).font(.system(size: 11, weight: .bold)).padding(.horizontal, 5)
+                        .background(Capsule().fill(Paint.red))
+                }
                 if controller.wonSeats.contains(s) && controller.rules.bloodBattle {
                     Text("已胡").font(.system(size: 11, weight: .bold)).padding(.horizontal, 5)
                         .background(Capsule().fill(Color(red: 0.75, green: 0.5, blue: 0.1)))
@@ -213,6 +228,9 @@ struct HUDView: View {
                     actionButton(controller.rules.scoring == .cantonese ? "自摸" : "胡", sub: "自摸", color: Paint.red) {
                         controller.decide(.selfWin)
                     }
+                }
+                if !opts.readyDiscards.isEmpty {
+                    actionButton(controller.choosingReady ? "取消" : controller.readyWord, sub: nil, color: controller.choosingReady ? Paint.ink : Paint.red) { controller.toggleReady(opts) }
                 }
                 if controller.selectedTileID != nil {
                     Text("再点一次打出")
@@ -278,7 +296,7 @@ struct HUDView: View {
 
     func horseView(_ h: HorseShow) -> some View {
         VStack(spacing: 10) {
-            Text("\(controller.names[h.seat]) 抓马").font(.system(size: 18, weight: .heavy, design: .serif)).foregroundStyle(gold)
+            Text("\(controller.names[h.seat]) \(controller.rules.scoring == .changsha ? "扎鸟" : "抓马")").font(.system(size: 18, weight: .heavy, design: .serif)).foregroundStyle(gold)
             HStack(spacing: 8) {
                 ForEach(0..<h.total, id: \.self) { i in
                     if i < h.tiles.count {

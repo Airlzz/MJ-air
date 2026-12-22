@@ -6,10 +6,12 @@ enum Pref {
     static let defaults: [String: Any] = [
         "sfxOn": true, "voiceOn": true, "ambientOn": true,
         "sfxVolume": 0.9, "voiceVolume": 0.9, "ambientVolume": 0.5,
-        "dialect": "auto", "quality": 1, "pace": 1, "oneTap": false, "showWaits": true, "haptics": true, "nickname": "我",
+        "dialect": "auto", "quality": 1, "pace": 1, "oneTap": false, "showWaits": true, "haptics": true, "nickname": "我", "handWash": false,
     ]
     static func register() { UserDefaults.standard.register(defaults: defaults) }
     static var d: UserDefaults { .standard }
+    /// 手搓洗牌（木桌、手抛骰子），还是自动麻将机。
+    static var handWash: Bool { ProcessInfo.processInfo.environment["MJ_WASH"].map { $0 == "1" } ?? d.bool(forKey: "handWash") }
     static var speed: Double { [0.8, 1.0, 1.35][min(2, max(0, d.integer(forKey: "pace")))] }
     static var nickname: String {
         let n = (d.string(forKey: "nickname") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)

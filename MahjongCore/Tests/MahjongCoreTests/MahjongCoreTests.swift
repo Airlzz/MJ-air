@@ -125,6 +125,7 @@ final class SimulationTests: XCTestCase {
         let ais = (0..<4).map { MahjongAI(personality: AIPersonality.presets[$0 % 3]) }
         var wins = 0
         var draws = 0
+        var potBefore = 0
         var events = game.startHand()
         for _ in 0..<hands {
             var steps = 0
@@ -152,7 +153,8 @@ final class SimulationTests: XCTestCase {
                     }
                 case .handOver(let result):
                     if result.wins.isEmpty { draws += 1 } else { wins += result.wins.count }
-                    XCTAssertEqual(result.deltas.reduce(0, +), 0, "一局输赢总和必须为 0")
+                    XCTAssertEqual(result.deltas.reduce(0, +) + game.pot - potBefore, 0, "一局输赢总和必须为 0（立直棒留在桌上的要算上）")
+                    potBefore = game.pot
                     break loop
                 case .idle:
                     XCTFail("引擎空闲")
@@ -163,7 +165,7 @@ final class SimulationTests: XCTestCase {
             _ = events
             events = game.startNextHand()
         }
-        XCTAssertEqual(game.players.map(\.score).reduce(0, +), rules.startingScore * 4)
+        XCTAssertEqual(game.players.map(\.score).reduce(0, +) + game.pot, rules.startingScore * 4)
         return (wins, draws)
     }
 
@@ -171,7 +173,7 @@ final class SimulationTests: XCTestCase {
         var ids = Set<Int>()
         var count = 0
         for p in game.players {
-            for t in p.hand + p.discards + p.flowers + p.melds.flatMap(\.tiles) {
+            for t in p.hand + p.discards + p.flowers + p.loneKongs + p.melds.flatMap(\.tiles) {
                 ids.insert(t.id); count += 1
             }
         }
@@ -182,13 +184,32 @@ final class SimulationTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(count + wallLeft, game.wall.totalCount - 8)
     }
 
-    func testAllVariantsSimulate() throws {
-        for (i, r) in RuleSet.allPresets.enumerated() {
-            let res = try runSimulation(r, hands: r.scoring == .guobiao ? 30 : 40, seed: UInt64(1000 + i))
-            print("[\(r.name)] 胡 \(res.wins) 次，流局 \(res.draws) 局")
-            XCTAssertGreaterThan(res.wins, 0, "\(r.name) 一局都没人胡，AI 或判定有问题")
-        }
+}
+
+// 每种新玩法单独一个用例，可以并行跑
+final class LocalSimulationTests: XCTestCase {
+    private func sim(_ id: VariantID, hands: Int = 60, few: Bool = false) throws {
+        let t = SimulationTests(), r = RuleSet.preset(id)
+        let res = try t.runSimulation(r, hands: hands, seed: 7)
+        print("[\(r.name)] 胡 \(res.wins) 次，流局 \(res.draws) 局 / \(hands)")
+        XCTAssertGreaterThan(res.wins, few ? 0 : hands / 4, "\(r.name) 胡得太少")
     }
+    func testSichuan() throws { try sim(.sichuanBloodBattle) }
+    func testHongzhong() throws { try sim(.hongzhong112) }
+    func testTuidao() throws { try sim(.guangdongTuidao136) }
+    func testBaizhang() throws { try sim(.guangdong100) }
+    func testJiPing() throws { try sim(.cantoneseJiPing) }
+    func testHongKong() throws { try sim(.hongKongOldStyle, few: true) }
+    func testGuobiao() throws { try sim(.guobiao, hands: 30, few: true) }
+    func testTaiwan() throws { try sim(.taiwan16) }
+    func testRiichi() throws { try sim(.riichi) }
+    func testShanghai() throws { try sim(.shanghai) }
+    func testWuhan() throws { try sim(.wuhan) }
+    func testChangsha() throws { try sim(.changsha) }
+    func testHangzhou() throws { try sim(.hangzhou) }
+    func testDongbei() throws { try sim(.dongbei) }
+    func testFuzhou() throws { try sim(.fuzhou) }
+    func testGuiyang() throws { try sim(.guiyang) }
 }
 
 final class GuobiaoTests: XCTestCase {

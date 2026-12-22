@@ -12,13 +12,14 @@ enum Dim {
     static let feltHalf: Float = 0.43
 }
 
-/// 牌的外观：整块白玉色、圆润倒角，字深深刻进去再填漆（照实物照片）。
-/// 一张牌 = 一个网格 + 一种材质；背面和没亮出来的牌用空白材质。
+/// 牌的外观：白面绿背双色料，圆润倒角，字刻进去再填漆。
+/// 一张牌 = 一个网格 + 两种材质（面、背）；没亮出来的牌，面用空白材质。
 @MainActor
 final class TileFactory {
     private var faceMaterials: [Int: PhysicallyBasedMaterial] = [:]
     private let mesh: MeshResource
     let blank: PhysicallyBasedMaterial
+    private let back: PhysicallyBasedMaterial
 
     private static func jade() -> PhysicallyBasedMaterial {
         var m = PhysicallyBasedMaterial()
@@ -33,10 +34,17 @@ final class TileFactory {
 
     init() {
         blank = Self.jade()
+        var b = PhysicallyBasedMaterial()                       // 半透明感的翠绿树脂
+        b.baseColor = .init(tint: UIColor(red: 0.070, green: 0.330, blue: 0.065, alpha: 1))
+        b.roughness = .init(floatLiteral: 0.22)
+        b.specular = .init(floatLiteral: 0.45)
+        b.clearcoat = .init(floatLiteral: 0.7)
+        b.clearcoatRoughness = .init(floatLiteral: 0.10)
+        back = b
         mesh = Self.tileMesh(size: [Dim.tileW - 0.0002, Dim.tileH - 0.0002, Dim.tileD - 0.0002], radius: 0.0034)
     }
 
-    /// 圆角长方体。正面和四周用平面投影贴牌面图（边缘都是白的），背面固定取白色。
+    /// 圆角长方体，前六成是白料、后四成是绿料（两个材质槽）。正面和四周用平面投影贴牌面图（边缘都是白的）。
     private static func tileMesh(size: SIMD3<Float>, radius r: Float) -> MeshResource {
         let half = size / 2, inner = half - SIMD3(repeating: r)
         let arc = 5
@@ -44,11 +52,15 @@ final class TileFactory {
             let lo = (0...arc).map { -h + r - r * tan(Float(arc - $0) / Float(arc) * .pi / 4) }
             return lo + lo.reversed().map { -$0 }
         }
+        let split = -half.z + size.z * 0.40                    // 两种料的接缝
+        var part: [UInt32] = []
         var pos: [SIMD3<Float>] = [], nor: [SIMD3<Float>] = [], uv: [SIMD2<Float>] = [], idx: [UInt32] = []
         for axis in 0..<3 {
             for sgn in [Float(-1), 1] {
                 let u = (axis + 1) % 3, v = (axis + 2) % 3
-                let tu = ticks(half[u]), tv = ticks(half[v])
+                var tu = ticks(half[u]), tv = ticks(half[v])
+                if u == 2 { tu.insert(contentsOf: [split, split], at: tu.count / 2) }
+                if v == 2 { tv.insert(contentsOf: [split, split], at: tv.count / 2) }
                 let base = UInt32(pos.count)
                 for b in tv {
                     for a in tu {
@@ -65,6 +77,9 @@ final class TileFactory {
                 for j in 0..<UInt32(tv.count - 1) {
                     for i in 0..<(w - 1) {
                         let a = base + j * w + i, b = a + 1, c = a + w, d = c + 1
+                        let z = (pos[Int(a)].z + pos[Int(d)].z) / 2
+                        let g: UInt32 = axis == 2 ? (sgn < 0 ? 1 : 0) : (z < split ? 1 : 0)
+                        part += [g, g]
                         idx += sgn > 0 ? [a, b, d, a, d, c] : [a, d, b, a, c, d]
                     }
                 }
@@ -72,6 +87,7 @@ final class TileFactory {
         }
         var d = MeshDescriptor(name: "tile")
         d.positions = .init(pos); d.normals = .init(nor); d.textureCoordinates = .init(uv); d.primitives = .triangles(idx)
+        d.materials = .perFace(part)
         return (try? MeshResource.generate(from: [d])) ?? .generateBox(size: size, cornerRadius: r)
     }
 
@@ -91,22 +107,8 @@ final class TileFactory {
         }
     }
 
-    /// 招牌用的大牌（主页标题、菜单），刻法和打牌用的一样。
-    func makeSign(_ name: String) async -> ModelEntity? {
-        var m = Self.jade()
-        m.clearcoat = .init(floatLiteral: 0.10)
-        guard let u = TileFaceRenderer.url(name, "jpg"), let t = try? await TextureResource(contentsOf: u, options: .init(semantic: .color)) else { return nil }
-        m.baseColor = .init(tint: UIColor(white: 0.74, alpha: 1), texture: .init(t))
-        if let u = TileFaceRenderer.url(name + "_n", "png"), let n = try? await TextureResource(contentsOf: u, options: .init(semantic: .normal)) { m.normal = .init(texture: .init(n)) }
-        let e = ModelEntity(mesh: mesh, materials: [m])
-        e.components.set(GroundingShadowComponent(castsShadow: true))
-        e.components.set(CollisionComponent(shapes: [.generateBox(width: Dim.tileW, height: Dim.tileH, depth: Dim.tileD)]))
-        e.components.set(InputTargetComponent())
-        return e
-    }
-
     func makeTile(_ tile: Tile) -> ModelEntity {
-        let e = ModelEntity(mesh: mesh, materials: [blank])
+        let e = ModelEntity(mesh: mesh, materials: [blank, back])
         e.name = "tile-\(tile.id)"
         e.components.set(GroundingShadowComponent(castsShadow: true))
         e.components.set(CollisionComponent(shapes: [.generateBox(width: Dim.tileW, height: Dim.tileH, depth: Dim.tileD)]))
@@ -116,7 +118,7 @@ final class TileFactory {
 
     /// 亮出 / 藏起牌面。藏起来的牌没有任何牌面信息，从哪个角度看都是白的。
     func setFace(_ e: Entity, _ kind: TileKind?) {
-        (e as? ModelEntity)?.model?.materials = [kind.flatMap { faceMaterials[$0.index] } ?? blank]
+        (e as? ModelEntity)?.model?.materials = [kind.flatMap { faceMaterials[$0.index] } ?? blank, back]
     }
 
     /// 骰子：白色圆角方块 + 凹点（一点、四点为红色，中国传统骰子）。
