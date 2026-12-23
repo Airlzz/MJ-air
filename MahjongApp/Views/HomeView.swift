@@ -1,7 +1,7 @@
 import SwiftUI
 import MahjongCore
 
-/// 主页：像一张杂志封面。左边是人和大字（3D，见 Scene/Lobby.swift），右边只有一件事——开局。
+/// 主页：左边是棋牌室里喝茶的四个人（3D，见 Scene/Lounge.swift），右边一整块色板，只有一件事——开局。
 struct HomeOverlay: View {
     let seat: Int
     @Binding var variant: VariantID
@@ -41,13 +41,15 @@ struct HomeOverlay: View {
 
     private var me: some View {
         HStack(spacing: 10) {
-            Portrait(size: 46).overlay(Circle().strokeBorder(fg, lineWidth: 2))
+            Portrait(size: 46)
             VStack(alignment: .leading, spacing: 1) {
                 Text(nickname.isEmpty ? "我" : String(nickname.prefix(8))).font(.system(size: 17, weight: .heavy))
                 Text(record.hands == 0 ? "新来的" : "\(record.title) · \(record.hands) 局").font(.system(size: 12, weight: .semibold)).opacity(0.9)
             }
         }
-        .padding(.trailing, 10).contentShape(Rectangle())
+        .foregroundStyle(.white)
+        .padding(.leading, 6).padding(.trailing, 20).frame(height: 58)
+        .background(Capsule().fill(Flat.ink.opacity(0.82))).contentShape(Capsule())
     }
 
     private func icon(_ name: String, _ label: String, _ act: @escaping () -> Void) -> some View {
@@ -119,6 +121,21 @@ struct HomeOverlay: View {
         .buttonStyle(FlatButtonStyle(fill: Flat.ink.opacity(0.82), fg: .white, radius: 20))
         .accessibilityElement(children: .ignore).accessibilityLabel("牌友\(f.name)，打开介绍").accessibilityAddTraits(.isButton)
         .accessibilityAdjustableAction { onTurn($0 == .increment ? 1 : -1) }
+    }
+}
+
+/// 主页右边的整块色板，铺满到屏幕边。
+struct HomeSlab: View {
+    let color: Color
+    var body: some View {
+        GeometryReader { g in
+            let k = FitScale<EmptyView>.factor(g.size), right = max(g.safeAreaInsets.trailing, 22 * k)
+            UnevenRoundedRectangle(topLeadingRadius: 34 * k, bottomLeadingRadius: 34 * k, style: .continuous).fill(color)
+                .frame(width: (286 + 26) * k + right, height: g.size.height + g.safeAreaInsets.top + g.safeAreaInsets.bottom)
+                .frame(width: g.size.width + g.safeAreaInsets.trailing, alignment: .trailing)
+                .offset(y: -g.safeAreaInsets.top)
+        }
+        .allowsHitTesting(false).accessibilityHidden(true)
     }
 }
 

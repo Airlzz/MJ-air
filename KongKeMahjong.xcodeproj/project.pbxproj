@@ -51,6 +51,7 @@
 		4BF4BD2E648F84DD03BF4245 /* SplashView.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABF69270C5932629A600967B /* SplashView.swift */; };
 		5131B34C71762B854B23BE14 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21DF4F3B5743AF7DB4F1359A /* Theme.swift */; };
 		539693EF3E575777F88AD09C /* t_wan2_n.png in Resources */ = {isa = PBXBuildFile; fileRef = 39A8EEAB956B858699142D73 /* t_wan2_n.png */; };
+		556EDE160C14DDF771D648EA /* Lounge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52C0354C4B61C72722ADED5A /* Lounge.swift */; };
 		560822D79622B86E269D97E1 /* SettlementView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D64881494891AC0CD7CF34AE /* SettlementView.swift */; };
 		572D4ECFB2EB71EE5404BB27 /* Stage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09EBE6EC17F20F46B919EFA6 /* Stage.swift */; };
 		58C28B7D69FCE648C3CECCED /* t_tong4_n.png in Resources */ = {isa = PBXBuildFile; fileRef = C5096B6F6589826BA72F1997 /* t_tong4_n.png */; };
@@ -137,6 +138,7 @@
 		DD8952CB045BFA7462E8F131 /* RoomLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8857F11AA845227C85E8B8D /* RoomLink.swift */; };
 		E040C179DDC06161513B96E6 /* t_wind1_n.png in Resources */ = {isa = PBXBuildFile; fileRef = EF06647DC86D1CD8DB0BE014 /* t_wind1_n.png */; };
 		E1CE8D94D89CCDE3992718C9 /* t_wind4.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 79D1D319924BE0A0ABB0AE73 /* t_wind4.jpg */; };
+		E1DE234D5633D577F0844673 /* Gait.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF0CA906938682E545C4068A /* Gait.swift */; };
 		E57BE6F74F2EC33D7D709CBA /* t_wan7_n.png in Resources */ = {isa = PBXBuildFile; fileRef = F101F01C278ED4CA57D03215 /* t_wan7_n.png */; };
 		E7DFEFC8D913A04C42CEA3EC /* t_flower7_n.png in Resources */ = {isa = PBXBuildFile; fileRef = BE11DC11DE0E69542B6EE9A0 /* t_flower7_n.png */; };
 		E8CFB0F1A61F2868550216BC /* t_tiao5_n.png in Resources */ = {isa = PBXBuildFile; fileRef = 2CCBCCF524DF1146B15A4487 /* t_tiao5_n.png */; };
@@ -203,6 +205,7 @@
 		4F0C1FB8A0B4A71D129E2FFB /* t_wan6_n.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = t_wan6_n.png; sourceTree = "<group>"; };
 		518B4F8F407C6A7172049E38 /* t_tong5.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = t_tong5.jpg; sourceTree = "<group>"; };
 		52383AADA7F1D0DC06FCA41C /* t_wan1.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = t_wan1.jpg; sourceTree = "<group>"; };
+		52C0354C4B61C72722ADED5A /* Lounge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Lounge.swift; sourceTree = "<group>"; };
 		55A44E7E6A0C4FFD5E43A23B /* t_tong8_n.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = t_tong8_n.png; sourceTree = "<group>"; };
 		5B63E247AA284F14C23E2D47 /* room_shell.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = room_shell.jpg; sourceTree = "<group>"; };
 		5DCA1541855411A7E70832F4 /* t_wind3.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = t_wind3.jpg; sourceTree = "<group>"; };
@@ -298,6 +301,7 @@
 		F4AAB5950C0EF2CAE28AB72D /* ProfileView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileView.swift; sourceTree = "<group>"; };
 		F71B860F99FADC48BF0D64DC /* t_wan8_n.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = t_wan8_n.png; sourceTree = "<group>"; };
 		F75C01760946A7BABEC49894 /* t_flower3_n.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = t_flower3_n.png; sourceTree = "<group>"; };
+		FF0CA906938682E545C4068A /* Gait.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Gait.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -344,8 +348,10 @@
 				49FFF8702CBF117FC7E95331 /* Animator.swift */,
 				0C98F53BF77A348F686FB3FB /* Character.swift */,
 				E37F5F3513ADBB91C47AE7CD /* Choreography.swift */,
+				FF0CA906938682E545C4068A /* Gait.swift */,
 				1A55553CA74E8FBC876CDC4B /* HandWash.swift */,
 				89132388036627B744FF2B82 /* Lobby.swift */,
+				52C0354C4B61C72722ADED5A /* Lounge.swift */,
 				F293A5BFA94EDB76B1F83039 /* ProceduralTextures.swift */,
 				91BABD5F703C52E35060153A /* RealCharacter.swift */,
 				24D53E8AAF3E93CBA59311A1 /* RoomBuilder.swift */,
@@ -743,12 +749,14 @@
 				3A5B55AE0A36F89B35FC446F /* Character.swift in Sources */,
 				B5EC0A7E1C16F49D1081D859 /* Choreography.swift in Sources */,
 				9BB6BDF6A6AF5927E0C206A1 /* FitScale.swift in Sources */,
+				E1DE234D5633D577F0844673 /* Gait.swift in Sources */,
 				EB6CE3F9885EE71A86D069A9 /* GameController.swift in Sources */,
 				164FDA7660A8B1F4E448BA9B /* GameView.swift in Sources */,
 				7F77C1A449AF85C7CC5EAD81 /* HandWash.swift in Sources */,
 				C283FE7FBFE324D6B43D7241 /* HomeView.swift in Sources */,
 				CADDE8FBF22B09A10EACFEA8 /* KongKeMahjongApp.swift in Sources */,
 				C9046F56EF739C5B1EF5824C /* Lobby.swift in Sources */,
+				556EDE160C14DDF771D648EA /* Lounge.swift in Sources */,
 				CD28E00809133B4F293DB7FD /* OnlinePanel.swift in Sources */,
 				F8CC91A8E8EF3F2D8CB37A31 /* Panels.swift in Sources */,
 				CDA1C84BF53AF4B74F9A750B /* Preferences.swift in Sources */,
@@ -911,7 +919,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.7;
+				MARKETING_VERSION = 0.8;
 				PRODUCT_BUNDLE_IDENTIFIER = com.kongke.mahjong;
 				PRODUCT_NAME = KongKeMahjong;
 				SDKROOT = iphoneos;
@@ -938,7 +946,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.7;
+				MARKETING_VERSION = 0.8;
 				PRODUCT_BUNDLE_IDENTIFIER = com.kongke.mahjong;
 				PRODUCT_NAME = KongKeMahjong;
 				SDKROOT = iphoneos;

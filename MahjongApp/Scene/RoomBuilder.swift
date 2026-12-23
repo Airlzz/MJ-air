@@ -15,6 +15,28 @@ enum RoomBuilder {
         let environment: EnvironmentResource?
         let console: Entity                // 自动桌的中控台整体
         let handTable: Entity              // 手搓用的折叠木桌和圆凳
+        let parts: [String: [Part]]        // 会动的家具（Tools/room/split.py 拆出来的），连同地上的倒影
+    }
+
+    struct Part {
+        let entity: Entity
+        /// 倒影挂在上下翻转的节点下，位移要相对它算。
+        let frame: Entity
+        let base: simd_float4x4
+    }
+    /// 挪家具：先绕自己的中心转，再平移。
+    static func move(_ parts: [Part], by d: SIMD3<Float>, turn: Float = 0, around c: SIMD3<Float> = .zero) {
+        let q = simd_quatf(angle: turn, axis: [0, 1, 0])
+        let m = Transform(rotation: q, translation: d + c - q.act(c)).matrix
+        for p in parts { p.entity.setTransformMatrix(m * p.base, relativeTo: p.frame) }
+    }
+    private static func collect(_ e: Entity, frame: Entity, into out: inout [String: [Part]]) {
+        let n = e.name.components(separatedBy: "__")
+        if n.count == 3 {
+            out[(n[0] == "ht" ? "stool-" : "") + n[2], default: []].append(Part(entity: e, frame: frame, base: e.transformMatrix(relativeTo: frame)))
+            return
+        }
+        for c in e.children { collect(c, frame: c.scale.y < 0 ? c : frame, into: &out) }
     }
 
     // MARK: 资源
@@ -171,8 +193,10 @@ enum RoomBuilder {
         spot.look(at: [0, top, 0], from: [0.05, 2.80, 0.08], relativeTo: nil)
         root.addChild(spot)
 
+        var parts: [String: [Part]] = [:]
+        collect(root, frame: root, into: &parts)
         return Handles(root: root, turnLights: console.lights, windLabels: console.labels, diceAnchor: console.dice,
-                       environment: await envTask, console: consoleRoot, handTable: hand)
+                       environment: await envTask, console: consoleRoot, handTable: hand, parts: parts)
     }
 
     /// 折叠木桌（Tools/room/handtable.py 建模）。

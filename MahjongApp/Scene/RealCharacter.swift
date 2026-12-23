@@ -29,6 +29,18 @@ protocol TablePerson: AnyObject {
     /// 指尖离它该捏的地方还差多少。
     func reachGap(_ side: Int) -> Float
     var habit: Habit { get }
+    /// 离开牌桌时的姿势（喝茶、走路）；nil = 回到牌桌边坐着。
+    func setFree(_ p: BodyPose?)
+    var build: Build { get }
+    /// 坐在牌桌边时两只脚踝在哪（世界坐标）。
+    func tableAnkles() -> [SIMD3<Float>]
+    /// 嘴和捏着东西的指尖（世界坐标）。
+    var mouthPoint: SIMD3<Float> { get }
+    func fingertip(_ side: Int) -> SIMD3<Float>?
+    /// 端杯子：手从侧前方往嘴边送，掌心朝脸。
+    func setSip(_ side: Int, _ amount: Float)
+    /// 仰头（正）、低头（负）。
+    func setNod(_ amount: Float)
 }
 
 /// 每个人打牌的习惯。
@@ -59,6 +71,13 @@ extension Character: TablePerson {
     func setPosture(_ lean: Float, seconds: Float) {}
     func setAim(_ p: SIMD3<Float>?, side: Int) {}
     func reachGap(_ side: Int) -> Float { 0 }
+    func setFree(_ p: BodyPose?) {}
+    var build: Build { Build() }
+    func tableAnkles() -> [SIMD3<Float>] { [world([-0.12, 0.08, 0.38]), world([0.12, 0.08, 0.38])] }
+    var mouthPoint: SIMD3<Float> { world([0, 1.1, 0.66]) }
+    func fingertip(_ side: Int) -> SIMD3<Float>? { nil }
+    func setSip(_ side: Int, _ amount: Float) {}
+    func setNod(_ amount: Float) {}
     var habit: Habit { Habit() }
 }
 
@@ -90,7 +109,7 @@ final class RealCharacter: TablePerson {
     private var j = Joints()
     private var lean: Float = 0.1
     private static let logReach = ProcessInfo.processInfo.environment["MJ_REACH"] != nil      // 调试：手没跟上牌时打印差距
-    private var aims: [SIMD3<Float>?] = [nil, nil]
+    private var aims: [SIMD3<Float>?] = Array(repeating: nil, count: 2)
     private var rise: Float = 0, riseVel: Float = 0, stretch: [Float] = [1, 1]
     private var gaps: [Float] = [0, 0]
     func setAim(_ p: SIMD3<Float>?, side: Int) { aims[side] = p }
@@ -99,6 +118,15 @@ final class RealCharacter: TablePerson {
     private var firstPerson = false
     private var breathe: Float = 0
     private let seatRot: simd_quatf
+    /// 身体坐标系现在在哪。坐在牌桌边时就是座位；喝茶、走路时跟着人走。
+    private var frameRot: simd_quatf, framePos = SIMD3<Float>()
+    private var free: BodyPose?
+    private(set) var build = Build()
+    private var footBind: [simd_quatf] = [simd_quatf(angle: 0, axis: [0, 1, 0]), simd_quatf(angle: 0, axis: [0, 1, 0])]     // 站直时脚的朝向（身体坐标系）
+    private var mouthLocal: SIMD3<Float>?                       // 嘴在头关节里的位置
+    private var sip: [Float] = [0, 0], sipGoal: [Float] = [0, 0], nod: Float = 0, nodGoal: Float = 0, hang: [Float] = [0, 0]
+    private func toLocal(_ p: SIMD3<Float>) -> SIMD3<Float> { frameRot.inverse.act(p - framePos) }
+    private static let pelvisHome = SIMD3<Float>(0, 0.55, 0.80)
     var body: Entity { root }
 
     // 手指与表情：轴和位移都在绑定姿势下算好，存成“父关节坐标系”里的常量
@@ -106,7 +134,7 @@ final class RealCharacter: TablePerson {
     private struct FacePart { var joint: Int; var up: SIMD3<Float>; var out: SIMD3<Float> }   // 各 = 一个眼裂高度
     private var fingers: [[Finger]] = [[], []]
     private var face: [String: FacePart] = [:]
-    private var palmLocal: [SIMD3<Float>?] = [nil, nil]      // 掌心朝向（手关节坐标系）
+    private var palmLocal: [SIMD3<Float>?] = Array(repeating: nil, count: 2)      // 掌心朝向（手关节坐标系）
     /// 由表情形变换算来的平移骨：权重 1 时要移动的位移（已在父关节坐标系里）。
     private var morphs: [String: (joint: Int, offset: SIMD3<Float>)] = [:]
     private var lids: [String: (Int, SIMD3<Float>)] = [:]
@@ -140,6 +168,7 @@ final class RealCharacter: TablePerson {
     private init(seat: Int) {
         self.seat = seat
         seatRot = simd_quatf(angle: Float(seat) * .pi / 2, axis: [0, 1, 0])
+        frameRot = seatRot
         root.orientation = seatRot
         root.addChild(holder)
     }
@@ -207,7 +236,8 @@ final class RealCharacter: TablePerson {
         wrapper.scale = SIMD3(repeating: scale)
         // 骨盆放到椅面上
         let pelvisNow = model.convert(position: pos(M[j.pelvis]), to: holder)
-        wrapper.position = SIMD3<Float>(0, 0.55, 0.80) - pelvisNow
+        wrapper.position = Self.pelvisHome - pelvisNow
+        measure()
         calibratePinch()
         for m in skinned {
             m.components.set(GroundingShadowComponent(castsShadow: true))
@@ -232,6 +262,27 @@ final class RealCharacter: TablePerson {
             }
         }
         return true
+    }
+
+    /// 量身材：腿多长、站着时骨盆多高、脚底在哪、嘴在哪。
+    private func measure() {
+        let sole = model.visualBounds(relativeTo: root).min.y
+        let up = seatPos(j.pelvis).y - (seatPos(j.thigh[0]).y + seatPos(j.thigh[1]).y) / 2
+        let leg = simd_length(seatPos(j.calf[0]) - seatPos(j.thigh[0])) + simd_length(seatPos(j.foot[0]) - seatPos(j.calf[0]))
+        build.ankle = min(0.13, max(0.05, seatPos(j.foot[0]).y - sole))
+        build.stand = build.ankle + leg * 0.985 + up
+        let toRoot = simd_normalize(model.orientation(relativeTo: root))
+        for s in 0..<2 { footBind[s] = toRoot * rot(chain(j.foot[s])) }
+        let keys = names.map(Self.key)
+        func at(_ k: String) -> SIMD3<Float>? { keys.firstIndex(of: k).map(seatPos) }
+        if let l = at("bip01leye"), let r = at("bip01reye") {
+            let eyes = (l + r) / 2
+            let lips = at("bip01lmouthcorner").flatMap { a in at("bip01rmouthcorner").map { (a + $0) / 2 + SIMD3<Float>(0, 0, -0.016) } } ?? eyes + SIMD3<Float>(0, -0.066, -0.022)
+            mouthLocal = (chain(j.head).inverse * SIMD4(model.convert(position: lips, from: root), 1)).xyz
+        }
+        #if targetEnvironment(simulator)
+        print("MJ build seat \(seat) stand \(build.stand) ankle \(build.ankle) leg \(leg)")
+        #endif
     }
 
     // MARK: 手指与表情
@@ -360,7 +411,7 @@ final class RealCharacter: TablePerson {
             grip[s] += (gripGoal[s] - grip[s]) * min(1, dt * 14)
             for f in fingers[s] {
                 let w = (f.rest * 0.55 * drift(30 + Float(f.joint % 5) * 3.1 + Float(s) * 9, 1.1)) * max(0, 1 - grip[s] * 1.5)
-                local[f.joint].rotation = bend(f, s, grip[s], wobble: w)
+                local[f.joint].rotation = bend(f, s, max(grip[s], 0.42 * hang[s]), wobble: w)          // 垂手时手指自然微弯
             }
         }
     }
@@ -445,7 +496,7 @@ final class RealCharacter: TablePerson {
     private var postureGoal: Float = 0, postureLeft: Float = 0
     private var shift = SIMD3<Float>(), shiftVel = SIMD3<Float>(), shiftGoal = SIMD3<Float>(), shiftIn: Float = 0   // x=左右歪 y=转 z=前后
     private var leanVel: Float = 0, twist: Float = 0, headTilt: Float = 0, headTiltGoal: Float = 0
-    private var lastHand: [SIMD3<Float>?] = [nil, nil], handVel = [SIMD3<Float>(), SIMD3<Float>()]
+    private var lastHand: [SIMD3<Float>?] = Array(repeating: nil, count: 2), handVel = [SIMD3<Float>(), SIMD3<Float>()]
     private let phase = Float.random(in: 0...100)
 
     /// 缓慢、不重复的起伏（几个不成倍数的正弦叠加）。
@@ -467,7 +518,7 @@ final class RealCharacter: TablePerson {
         guard glanceIn <= 0 else { return }
         let r = Float.random(in: 0...1)
         if nextIsInterest, let p = interest {
-            glance = seatRot.inverse.act(p); nextIsInterest = false
+            glance = toLocal(p); nextIsInterest = false
             glanceIn = Float.random(in: 0.6...1.6)
         } else if r < 0.56 {                                                     // 自己的牌，从左扫到右
             glance = [Float.random(in: -0.26...0.12), Dim.tableY + 0.02, 0.39]
@@ -532,9 +583,69 @@ final class RealCharacter: TablePerson {
         model.convert(position: pos(chain(i)), to: root)
     }
 
+    /// 腿：脚踝钉在给定的位置，反算大腿小腿；够不着时把胯放低，不让脚离地。
+    private func poseLegs(_ p: BodyPose) {
+        let hub = parent[j.thigh[0]]
+        if hub >= 0, abs(p.turn) + abs(p.roll) > 1e-4 {
+            let q = simd_quatf(angle: p.turn, axis: [0, 1, 0]) * simd_quatf(angle: p.roll, axis: [0, 0, 1])
+            turnJoint(hub, simd_quatf(angle: q.angle, axis: simd_normalize(model.convert(direction: q.axis, from: root))))
+        }
+        let a = simd_length(seatPos(j.calf[0]) - seatPos(j.thigh[0])), b = simd_length(seatPos(j.foot[0]) - seatPos(j.calf[0])), most = (a + b) * 0.992
+        let feet = p.ankle.map(toLocal)
+        var drop: Float = 0
+        for s in 0..<2 {
+            let h = seatPos(j.thigh[s]), d = feet[s] - h, flat = simd_length(SIMD2(d.x, d.z))
+            if flat < most { drop = max(drop, h.y - (feet[s].y + sqrt(most * most - flat * flat))) }
+        }
+        if drop > 0 { holder.position.y = p.hip - Self.pelvisHome.y - drop }
+        let toRoot = simd_normalize(model.orientation(relativeTo: root))
+        for s in 0..<2 {
+            let sx: Float = s == 0 ? -1 : 1, H = seatPos(j.thigh[s]), v = feet[s] - H
+            let d = max(abs(a - b) + 0.02, min(a + b - 0.002, simd_length(v))), u = simd_normalize(v)
+            let c = max(-1, min(1, (a * a + d * d - b * b) / (2 * a * d))), out = p.footYaw[s] - p.yaw
+            var k = simd_quatf(angle: out * 0.7, axis: [0, 1, 0]).act(SIMD3<Float>(sx * 0.10, 0.02, -1))        // 膝盖朝脚尖的方向
+            k = simd_normalize(k - simd_dot(k, u) * u)
+            let K = H + u * (a * c) + k * (a * sqrt(max(0, 1 - c * c)))
+            aim(j.thigh[s], child: j.calf[s], seatDir: K - H)
+            aim(j.calf[s], child: j.foot[s], seatDir: H + u * d - K)
+            let want = simd_quatf(angle: out, axis: [0, 1, 0]) * simd_quatf(angle: -p.footPitch[s], axis: [1, 0, 0]) * footBind[s]
+            let par = toRoot * rot(chain(parent[j.foot[s]]))
+            local[j.foot[s]].rotation = simd_normalize(par.inverse * want)
+        }
+    }
+
     // MARK: TablePerson
 
-    func world(_ l: SIMD3<Float>) -> SIMD3<Float> { seatRot.act(l) }
+    func world(_ l: SIMD3<Float>) -> SIMD3<Float> { framePos + frameRot.act(l) }
+
+    func setFree(_ p: BodyPose?) {
+        free = p
+        if let p {
+            frameRot = simd_quatf(angle: p.yaw, axis: [0, 1, 0])
+            let hip = SIMD3<Float>(p.ground.x, 0, p.ground.z)
+            framePos = hip - frameRot.act([0, 0, Self.pelvisHome.z])
+            holder.position = [p.sway, p.hip - Self.pelvisHome.y, 0]
+        } else {
+            frameRot = seatRot; framePos = .zero; holder.position = .zero
+        }
+        root.orientation = frameRot; root.position = framePos
+    }
+    func tableAnkles() -> [SIMD3<Float>] {
+        // 跟 update 里的坐姿一致
+        let a = simd_length(seatPos(j.calf[0]) - seatPos(j.thigh[0])), b = simd_length(seatPos(j.foot[0]) - seatPos(j.calf[0]))
+        let saved = local; local = bind; defer { local = saved }
+        return (0..<2).map { s in
+            let sx: Float = s == 0 ? -1 : 1, h = seatPos(j.thigh[s]) - holder.position
+            return seatRot.act(h + simd_normalize(SIMD3(sx * 0.08, -0.12, -1)) * a + simd_normalize(SIMD3<Float>(0, -1, -0.12)) * b)
+        }
+    }
+    var mouthPoint: SIMD3<Float> {
+        guard let m = mouthLocal else { return world([0, 1.1, 0.66]) }
+        return model.convert(position: (chain(j.head) * SIMD4(m, 1)).xyz, to: nil)
+    }
+    func fingertip(_ side: Int) -> SIMD3<Float>? { pinchPoint(side).map(world) }
+    func setSip(_ side: Int, _ amount: Float) { sipGoal[side] = amount }
+    func setNod(_ amount: Float) { nodGoal = amount }
 
     func restPoint(_ side: Int) -> SIMD3<Float> {
         // 第一人称时手收在桌沿下（大腿上），不挡自己的牌
@@ -554,10 +665,12 @@ final class RealCharacter: TablePerson {
         local = bind
 
         // 坐姿
-        for s in 0..<2 {
-            let sx: Float = s == 0 ? -1 : 1
-            aim(j.thigh[s], child: j.calf[s], seatDir: [sx * 0.08, -0.12, -1])
-            aim(j.calf[s], child: j.foot[s], seatDir: [0, -1, -0.12])
+        if let p = free { poseLegs(p) } else {
+            for s in 0..<2 {
+                let sx: Float = s == 0 ? -1 : 1
+                aim(j.thigh[s], child: j.calf[s], seatDir: [sx * 0.08, -0.12, -1])
+                aim(j.calf[s], child: j.foot[s], seatDir: [0, -1, -0.12])
+            }
         }
 
         // 前倾：手要够得越远，身子探得越多
@@ -567,8 +680,8 @@ final class RealCharacter: TablePerson {
         if !firstPerson {
             for s in 0..<2 {
                 let p = aims[s] ?? effectors[s].position(relativeTo: nil)
-                if raise[s] > 0.3 { continue }
-                let t = seatRot.inverse.act(p) + SIMD3<Float>(0, 0.055, 0.045)
+                if raise[s] > 0.3 || sip[s] > 0.3 || hang[s] > 0.4 { continue }
+                let t = toLocal(p) + SIMD3<Float>(0, 0.055, 0.045)
                 let arm = seatPos(j.upper[s]) - hip
                 let len = 0.93 * (simd_length(seatPos(j.fore[s]) - seatPos(j.upper[s])) + simd_length(seatPos(j.hand[s]) - seatPos(j.fore[s])))
                 var th: Float = 0
@@ -576,7 +689,7 @@ final class RealCharacter: TablePerson {
                 let most: Float = 0.24 + 0.54 * min(1, max(0, (0.36 - t.z) / 0.26))
                 while th < most, simd_length(hip + simd_quatf(angle: -th, axis: [1, 0, 0]).act(arm) - t) > len { th += 0.03 }
                 var up: Float = 0
-                if th >= 0.76 { while up < 0.40, simd_length(hip + SIMD3(0, 0.22 * up, -up) + simd_quatf(angle: -th, axis: [1, 0, 0]).act(arm) - t) > len { up += 0.02 } }
+                if free == nil, th >= 0.76 { while up < 0.40, simd_length(hip + SIMD3(0, 0.22 * up, -up) + simd_quatf(angle: -th, axis: [1, 0, 0]).act(arm) - t) > len { up += 0.02 } }
                 wantLean = max(wantLean, th); wantRise = max(wantRise, up)
             }
         }
@@ -588,7 +701,7 @@ final class RealCharacter: TablePerson {
             shiftGoal = SIMD3(Float.random(in: -0.045...0.045), Float.random(in: -0.06...0.06), Float.random(in: -0.04...0.07)) * habit.sway
         }
         Self.spring(&shift, &shiftVel, to: shiftGoal, 1.8, dt)
-        let target = max(0.08 + shift.z + postureGoal, wantLean)
+        let target = max((free.map { $0.lean + shift.z * (1 - max($0.hang[0], $0.hang[1])) } ?? 0.08 + shift.z) + postureGoal, wantLean)
         let h = min(dt, 0.05)
         leanVel += ((target - lean) * 110 - leanVel * 21) * h
         lean += leanVel * h
@@ -597,7 +710,7 @@ final class RealCharacter: TablePerson {
         let breath = sin(breathe * 1.45 + phase) * 0.011 + drift(1) * 0.010 * habit.sway
         // 伸哪只手，肩膀就跟着送过去
         var reachOut: [Float] = [0, 0]
-        for s in 0..<2 { let t = seatRot.inverse.act(effectors[s].position(relativeTo: nil)); reachOut[s] = max(0, min(0.45, 0.46 - t.z)) * (raise[s] < 0.3 ? 1 : 0) }
+        for s in 0..<2 { let t = toLocal(effectors[s].position(relativeTo: nil)); reachOut[s] = max(0, min(0.45, 0.46 - t.z)) * (raise[s] < 0.3 && sip[s] < 0.3 && hang[s] < 0.4 ? 1 : 0) }
         twist += ((reachOut[1] - reachOut[0]) * 0.55 + shift.y + drift(2) * 0.018 * habit.sway - twist) * min(1, dt * 7)
         let leanAxis = model.convert(direction: [1, 0, 0], from: root)
         var M = modelMatrices()
@@ -605,7 +718,7 @@ final class RealCharacter: TablePerson {
         let leanJoint = j.spine1 >= 0 ? j.spine1 : j.spine
         let upAxis = simd_normalize(model.convert(direction: [0, 1, 0], from: root)), sideAxis = simd_normalize(model.convert(direction: [0, 0, 1], from: root))
         applyModelRotation(leanJoint, simd_quatf(angle: -(lean + breath), axis: simd_normalize(leanAxis))
-                           * simd_quatf(angle: twist, axis: upAxis) * simd_quatf(angle: shift.x + drift(3) * 0.010 * habit.sway, axis: sideAxis), M)
+                           * simd_quatf(angle: twist + (free?.chest ?? 0), axis: upAxis) * simd_quatf(angle: shift.x + drift(3) * 0.010 * habit.sway, axis: sideAxis), M)
 
         if rise > 0.002 {
             let up = model.convert(direction: [0, 0.22, -1], from: root) * rise
@@ -621,7 +734,9 @@ final class RealCharacter: TablePerson {
             roll[s] += (rollGoal[s] - roll[s]) * min(1, dt * 11)
             pinch[s] += (pinchGoal[s] - pinch[s]) * min(1, dt * 12)
             raise[s] += (raiseGoal[s] - raise[s]) * min(1, dt * 5)
-            let p = seatRot.inverse.act(effectors[s].position(relativeTo: nil))
+            sip[s] += (sipGoal[s] - sip[s]) * min(1, dt * 7)
+            hang[s] = free?.hang[s] ?? 0
+            let p = toLocal(effectors[s].position(relativeTo: nil))
             if let l = lastHand[s], dt > 0.0005 { handVel[s] += ((p - l) / dt - handVel[s]) * min(1, dt * 16) }
             lastHand[s] = p
             solveArm(s)
@@ -635,14 +750,15 @@ final class RealCharacter: TablePerson {
         M = modelMatrices()
         let headSeat = model.convert(position: pos(M[j.head]), to: root)
         wander(dt: dt)
-        let goal = (lookTarget.map { seatRot.inverse.act($0) } ?? glance) + SIMD3(drift(4, 1.7), drift(5, 1.4), drift(6, 1.5)) * 0.018
+        let goal = (lookTarget.map { toLocal($0) } ?? glance) + SIMD3(drift(4, 1.7), drift(5, 1.4), drift(6, 1.5)) * 0.018
         Self.spring(&focus, &focusVel, to: goal, 8.5, dt)
         let want = simd_normalize(focus - headSeat)
-        let fwd = SIMD3<Float>(0, -0.35, -1)
+        let fwd = SIMD3<Float>(0, free == nil ? -0.35 : -max(-0.2, min(0.8, lean + 0.05)), -1)      // 身子往前探，头本来就跟着低了
         var turn = Character.rotation(from: simd_normalize(fwd), to: want)
         turn = simd_slerp(simd_quatf(angle: 0, axis: [0, 1, 0]), turn, 0.72)
         headTilt += (headTiltGoal + 0.16 * (raise[0] - raise[1]) - headTilt) * min(1, dt * 2.5)
-        turn = turn * simd_quatf(angle: headTilt, axis: [0, 0, 1])
+        nod += (nodGoal - nod) * min(1, dt * 6)
+        turn = turn * simd_quatf(angle: headTilt, axis: [0, 0, 1]) * simd_quatf(angle: nod, axis: [1, 0, 0])
         headTurn = simd_slerp(headTurn, turn, min(1, dt * 18))
         let axisModel = model.convert(direction: headTurn.axis, from: root)
         if simd_length(axisModel) > 1e-4 && abs(headTurn.angle) > 1e-4 {
@@ -667,7 +783,10 @@ final class RealCharacter: TablePerson {
         func flat(_ v: SIMD3<Float>) -> SIMD3<Float> { simd_normalize(v - simd_dot(v, axis) * axis) }
         let inn: Float = s == 0 ? 1 : -1
         let down = SIMD3<Float>(inn * (0.22 + 1.5 * roll[s]), -1, 0)
-        let a = flat(now), b = flat(simd_mix(down, SIMD3<Float>(inn * 0.75, 0, 0.65), SIMD3(repeating: raise[s])))
+        var want = simd_mix(down, SIMD3<Float>(inn * 0.75, 0, 0.65), SIMD3(repeating: raise[s]))
+        want = simd_mix(want, SIMD3<Float>(inn * 0.35, -0.25, 1), SIMD3(repeating: sip[s]))
+        want = simd_mix(want, SIMD3<Float>(inn, 0, 0.25), SIMD3(repeating: hang[s]))
+        let a = flat(now), b = flat(want)
         let angle = atan2(simd_dot(simd_cross(a, b), axis), simd_dot(a, b)) * share
         let ax = simd_normalize(model.convert(direction: axis, from: root))
         turnJoint(joint, simd_quatf(angle: angle, axis: ax))
@@ -675,7 +794,7 @@ final class RealCharacter: TablePerson {
 
     private func solveArm(_ s: Int) {
         // 第一人称看不到身子，够不着就让手臂伸长一点；别人最多拉伸一成
-        let goal = seatRot.inverse.act(effectors[s].position(relativeTo: nil)) + SIMD3<Float>(0, 0.055, 0.045)
+        let goal = toLocal(effectors[s].position(relativeTo: nil)) + SIMD3<Float>(0, 0.055, 0.045)
         let reach0 = simd_length(seatPos(j.fore[s]) - seatPos(j.upper[s])) + simd_length(seatPos(j.hand[s]) - seatPos(j.fore[s]))
         let k = max(1, min(firstPerson ? 2.9 : 1.10, simd_length(goal - seatPos(j.upper[s])) / (0.94 * reach0)))
         stretch[s] += (k - stretch[s]) * 0.7
@@ -689,10 +808,15 @@ final class RealCharacter: TablePerson {
         let g = grip[s]      // 捏牌时手腕抬高、靠后，让指尖落在牌上
         let free = 1 - min(1, g * 1.4)                                            // 空手时才有细微晃动，拿着牌时手要稳
         let fs = Float(s) * 7
-        var T = seatRot.inverse.act(effectors[s].position(relativeTo: nil)) + SIMD3(drift(10 + fs, 1.3), 0.3 * abs(drift(11 + fs, 1.6)), drift(12 + fs, 1.2)) * 0.0045 * free
+        var T = toLocal(effectors[s].position(relativeTo: nil)) + SIMD3(drift(10 + fs, 1.3), 0.3 * abs(drift(11 + fs, 1.6)), drift(12 + fs, 1.2)) * 0.0045 * free
         if raise[s] > 0.001 {       // 托腮：手跟着头走
             let chin = seatPos(j.head) + SIMD3<Float>(s == 0 ? -0.055 : 0.055, 0.0, -0.075)
             T = simd_mix(T, chin, SIMD3(repeating: raise[s]))
+        }
+        if hang[s] > 0.001 {        // 手臂垂着，随步子摆；往前摆时肘弯一点
+            let sx: Float = s == 0 ? -1 : 1, w = self.free?.swing[s] ?? 0
+            let r = reach0 / stretch[s] * (0.992 - 0.05 * max(0, w)) + 0.07         // 手腕在掌心后面 7 厘米
+            T = simd_mix(T, S + SIMD3<Float>(sx * 0.055, 0, 0) + simd_quatf(angle: w, axis: [1, 0, 0]).act([0, -r, 0]), SIMD3(repeating: hang[s]))
         }
         var horiz = T - S
         horiz.y = 0
@@ -701,8 +825,13 @@ final class RealCharacter: TablePerson {
         let lag = simd_clamp(-handVel[s] * 0.16, SIMD3(repeating: -0.30), SIMD3(repeating: 0.30)) * (1 - 0.55 * g)
         let lift = raise[s]
         let cup = simd_normalize(SIMD3<Float>(s == 0 ? 0.25 : -0.25, 0.95, 0.12))          // 托腮时手指朝上
-        let handDir = simd_normalize(simd_mix(hdir + SIMD3<Float>(0, -0.24 - 0.12 * g, 0) + lag, cup, SIMD3(repeating: lift)))
+        var handDir = simd_normalize(simd_mix(hdir + SIMD3<Float>(0, -0.24 - 0.12 * g, 0) + lag, cup, SIMD3(repeating: lift)))
+        let inn: Float = s == 0 ? 1 : -1
+        handDir = simd_normalize(simd_mix(handDir, SIMD3<Float>(inn * 0.62, 0.55, 0.30), SIMD3(repeating: sip[s])))
+        handDir = simd_normalize(simd_mix(handDir, simd_normalize(T - S) + SIMD3<Float>(inn * 0.05, 0, -0.16), SIMD3(repeating: hang[s])))
         var wrist = simd_mix(T - hdir * (0.07 + 0.055 * g) + SIMD3<Float>(0, 0.020 + 0.036 * g, 0), T - cup * 0.085, SIMD3(repeating: lift))
+        wrist = simd_mix(wrist, T - handDir * 0.115, SIMD3(repeating: sip[s]))
+        wrist = simd_mix(wrist, T - handDir * 0.07, SIMD3(repeating: hang[s]))
         let tile = T - SIMD3<Float>(0, 0.028 - 0.006, 0)            // 目标点比牌心高 2.8cm；指尖捏在牌心略偏上
         let hold = pinch[s] * (1 - lift)
         poseArm(s, S: S, a: a, b: b, wrist: wrist, handDir: handDir, lift: lift, fs: fs)
@@ -723,6 +852,8 @@ final class RealCharacter: TablePerson {
         let sinA = sqrt(max(0, 1 - cosA * cosA))
         let sx: Float = s == 0 ? -1 : 1
         var p = SIMD3<Float>(sx * (1.0 - 0.5 * lift), -0.25 - 0.8 * lift + 0.12 * drift(20 + fs, 0.8), 0.55)
+        p = simd_mix(p, SIMD3<Float>(sx * 0.42, -1.0, -0.10), SIMD3(repeating: sip[s]))
+        p = simd_mix(p, SIMD3<Float>(sx * 0.10, 0, 1), SIMD3(repeating: hang[s]))
         p -= simd_dot(p, u) * u
         p = simd_normalize(p)
         let E = S + u * (a * cosA) + p * (a * sinA)
@@ -738,3 +869,5 @@ final class RealCharacter: TablePerson {
         }
     }
 }
+
+private extension SIMD4 where Scalar == Float { var xyz: SIMD3<Float> { [x, y, z] } }

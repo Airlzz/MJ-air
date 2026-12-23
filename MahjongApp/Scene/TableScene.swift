@@ -68,14 +68,10 @@ final class TableScene {
         || Bundle.main.url(forResource: "seat3_beard", withExtension: "usdz") != nil
     static let characterResources = ["seat0_pink", "seat1_suit", "seat2_yuki", hasBeard ? "seat3_beard" : "seat3_qiang"]
     var showcaseOn = false
-    // 主页的摄影棚（见 Lobby.swift）
-    let studio = Entity()
-    var backdrop: ModelEntity?
-    var backdropColor = Cover.all[2].wall
     var signs: [Int: ModelEntity] = [:]
     var cover = 2
-    var lobbyTicket = 0
-    var coverSettled: TimeInterval = 0
+    /// 休息区里喝茶的四个人（见 Lounge.swift）；打牌时是 nil。
+    var lounge: Lounge?
     var fovGoal: Float = 48
     weak var view: StageView?
     // 手搓桌（见 HandWash.swift）
@@ -125,7 +121,7 @@ final class TableScene {
 
     func setHomeMode() {
         cameraMode = .lookUp
-        fovGoal = Self.coverFov
+        fovGoal = Lounge.wide.fov
     }
 
     /// 接到显示层上（见 Stage.swift）。
@@ -202,7 +198,9 @@ final class TableScene {
             let dt = Float(max(0.0, min(0.1, now - last)))
             last = now
             let t0 = self.logFrames ? CFAbsoluteTimeGetCurrent() : 0
+            self.lounge?.before(dt)
             for c in self.characters { c.update(dt: dt) }
+            self.lounge?.after()
             if self.logFrames { self.bodyCost += CFAbsoluteTimeGetCurrent() - t0 }
             let fov = self.camera.camera.fieldOfViewInDegrees, goal = self.fitted(self.fovGoal)
             if abs(fov - goal) > 0.02 { self.camera.camera.fieldOfViewInDegrees = fov + (goal - fov) * min(1, dt * 4.5) }
@@ -785,7 +783,18 @@ final class TableScene {
             orbitYaw = atan2(p.x, p.z)
         }
         cameraMode = mode
-        if humanSeat < characters.count { characters[humanSeat].setFirstPerson(true) }          // 牌局里哪个视角都不画自己的头，免得挡牌
+        if humanSeat < characters.count {          // 牌局里哪个视角都不画自己的头，免得挡牌；镜头从远处过来时，快到了才藏
+            let me = characters[humanSeat], eye: SIMD3<Float> = [0, Dim.tableY + 0.45, 0.76]
+            if !animated || Self.seatRotation(humanSeat).inverse.act(camera.position).z < 0.95 { me.setFirstPerson(true) } else {
+                let end = animator.time + 1.0
+                animator.every { [weak self] now in
+                    guard let self, !self.showcaseOn else { return false }
+                    guard simd_length(self.camera.position - eye) < 0.36 || now > end else { return true }
+                    me.setFirstPerson(true)
+                    return false
+                }
+            }
+        }
         fovGoal = mode == .overhead ? 50 : mode == .lookUp ? 64 : 48
         let tr = cameraTransform(mode)
         if animated {

@@ -26,7 +26,8 @@ struct RootView: View {
     @State private var panel: Panel?
     @State private var ready = false
     @State private var splash = true
-    @State private var curtain: Color?          // 入座、离桌时的幕布，用封面的颜色
+    @State private var curtain: Color?          // 离桌、跳过时的幕布，用封面的颜色
+    @State private var walking = false          // 四个人正从茶几走去牌桌
     @State private var friend = Int(ProcessInfo.processInfo.environment["MJ_COVER"] ?? "") ?? 2
     @State private var variant = Pref.lastVariant ?? .sichuanBloodBattle
     @State private var lastDrag: CGSize = .zero
@@ -78,7 +79,10 @@ struct RootView: View {
             if let c = controller {
                 FitScale { HUDView(controller: c, onExit: leaveTable, onSettings: { panel = .settings }) }
                     .transition(.opacity)
-            } else if ready, panel == nil {
+            } else if walking {
+                FitScale { skipButton }.transition(.opacity)
+            } else if ready, panel == nil, env["MJ_NOUI"] == nil {          // MJ_NOUI：拍宣传图时不要界面
+                HomeSlab(color: Color(uiColor: Cover.all[friend].wall)).animation(.easeInOut(duration: 0.5), value: friend).transition(.move(edge: .trailing))
                 FitScale {
                     HomeOverlay(seat: friend, variant: $variant, onTurn: turn,
                                 onStart: { sit(RuleOptions.apply(to: .preset(variant))) }, onOpen: open)
@@ -113,8 +117,8 @@ struct RootView: View {
                 splash = false
                 await scene.buildRoom()
                 ready = true                                                      // 不管怎么进来的，离桌后主页都要能用
-                sit(.preset(id))
-                if let t = env["MJ_SOAK"].flatMap(Double.init) { Task { await soak(.preset(id), step: t) } }
+                if env["MJ_WALK"] != nil { await scene.startLobby(); try? await Task.sleep(for: .seconds(4)) }      // 调试：从茶几走过去
+                if let t = env["MJ_SOAK"].flatMap(Double.init) { Task { await soak(.preset(id), step: t) } } else { sit(.preset(id)) }
                 return
             }
             try? await Task.sleep(for: .seconds(0.1))
@@ -164,36 +168,50 @@ struct RootView: View {
 
     private func open(_ p: Panel) {
         panel = p
-        if p == .profile { scene.showCover(0) }
+        scene.focusLounge(p == .profile ? 0 : p == .friend ? friend : nil)
     }
     private func close() {
-        if panel == .profile { scene.showCover(friend) }
+        scene.focusLounge(nil)
         panel = nil
     }
     /// 换一位牌友当封面。
     private func turn(_ d: Int) {
         friend = (friend - 1 + d + 3) % 3 + 1
         scene.showCover(friend)
+        if panel == .friend { scene.focusLounge(friend) }
         SoundEngine.shared.play(.tileSlide, volume: 0.6)
     }
 
     private func sit(_ r: RuleSet) { sit(r, online: false) }
     private func sit(_ r: RuleSet, online: Bool) {
-        guard controller == nil, curtain == nil else { return }
+        guard controller == nil, curtain == nil, !walking else { return }
         if env["MJ_PLAY"] == nil, !online { Pref.lastVariant = r.variant; variant = r.variant }
         UIApplication.shared.isIdleTimerDisabled = true     // 打牌时不自动锁屏
-        withAnimation(.easeIn(duration: 0.28)) { curtain = Color(uiColor: Cover.all[friend].wall) }
+        withAnimation(.easeInOut(duration: 0.45)) { walking = true; panel = nil }
         Task {
-            try? await Task.sleep(for: .seconds(0.32))
-            panel = nil
-            scene.setTable(hand: online ? link.room?.handWash ?? false : Pref.handWash)
-            scene.leaveLobby()
+            let hand = online ? link.room?.handWash ?? false : Pref.handWash
+            if env["MJ_PLAY"] != nil, env["MJ_WALK"] == nil { scene.setTable(hand: hand); scene.leaveLobby() } else { await scene.goToTable(hand: hand) }
             let c = GameController(rules: r, scene: scene, link: online ? link : nil)
             controller = c
+            walking = false
             c.start()
-            try? await Task.sleep(for: .seconds(0.45))
-            withAnimation(.easeOut(duration: 0.45)) { curtain = nil }
         }
+    }
+    /// 等不及看他们走过去，点一下直接开打。
+    private var skipButton: some View {
+        Button {
+            withAnimation(.easeIn(duration: 0.18)) { curtain = Color(uiColor: Cover.all[friend].wall) }
+            Task {
+                try? await Task.sleep(for: .seconds(0.2))
+                scene.lounge?.skip()
+                try? await Task.sleep(for: .seconds(0.35))
+                withAnimation(.easeOut(duration: 0.35)) { curtain = nil }
+            }
+        } label: {
+            HStack(spacing: 6) { Text("跳过"); Image(systemName: "forward.end.fill") }.font(.system(size: 15, weight: .bold)).padding(.horizontal, 20).frame(height: 46)
+        }
+        .buttonStyle(FlatButtonStyle(fill: Flat.ink.opacity(0.72), fg: .white, radius: 23))
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing).padding(.bottom, 14)
     }
 
     /// 联机房开打了就入座；已经坐在另一间房的桌上，先收掉那一桌。
@@ -227,17 +245,26 @@ struct RootView: View {
         }
     }
 
-    /// 调试压测：坐下 → 过一阵离桌 → 再坐下，把开局每个阶段都离一遍，记录要多久才回到主页。
+    /// 调试压测：从茶几走去牌桌，走到不同地方点跳过，坐下一会儿就离桌，来回十二趟。
     private func soak(_ r: RuleSet, step: Double) async {
         for k in 1...12 {
-            try? await Task.sleep(for: .seconds(Double(k) * step))
             let t0 = Date()
+            func since() -> Double { Date().timeIntervalSince(t0) }
+            if controller == nil, !walking { sit(r) }
+            let cut = Double(k) * step
+            while controller == nil {                      // 第 12 趟不跳过，完整走完
+                if k < 12, since() > cut { scene.lounge?.skip() }
+                try? await Task.sleep(for: .seconds(0.05))
+                if since() > 40 { debugLog("MJ SOAK 第 \(k) 趟卡住了"); return }
+            }
+            let seated = since()
+            try? await Task.sleep(for: .seconds(Double.random(in: 0.2...4)))
+            let t1 = Date()
             leaveTable()
-            while controller != nil || curtain != nil { try? await Task.sleep(for: .seconds(0.05)); if Date().timeIntervalSince(t0) > 25 { break } }
-            debugLog("MJ LEAVE 第 \(k) 次，坐了 \(Double(k) * step) 秒，回主页用 \(String(format: "%.1f", Date().timeIntervalSince(t0))) 秒，功能 \(controller == nil && curtain == nil && ready && panel == nil ? "正常" : "没出来")")
+            while controller != nil || curtain != nil { try? await Task.sleep(for: .seconds(0.05)); if Date().timeIntervalSince(t1) > 25 { break } }
+            let ok = controller == nil && curtain == nil && ready && panel == nil && scene.lounge != nil
+            debugLog(String(format: "MJ LEAVE 第 %d 趟 入座 %.1f 秒 回主页 %.1f 秒 功能%@", k, seated, Date().timeIntervalSince(t1), ok ? "正常" : "没出来"))
             try? await Task.sleep(for: .seconds(0.6))
-            sit(r)
-            while controller == nil { try? await Task.sleep(for: .seconds(0.05)) }
         }
         debugLog("MJ SOAK DONE")
     }

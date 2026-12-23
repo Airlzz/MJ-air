@@ -9,7 +9,7 @@ final class SoundEngine {
     static let shared = SoundEngine()
 
     enum Effect: String, CaseIterable, Sendable {
-        case clack, tileSlide, dice, machine, pushTiles, pushDown, button
+        case clack, tileSlide, dice, machine, pushTiles, pushDown, button, step, cup, chair, pour
     }
 
     private let engine = AVAudioEngine()
@@ -232,7 +232,8 @@ final class SoundEngine {
 private struct Synth: Sendable {
     func all() -> [SoundEngine.Effect: [[Float]]] {
         [.clack: (0..<8).map { _ in clack(hardness: Float.random(in: 0.7...1.0)) }, .tileSlide: (0..<4).map { _ in slide() }, .dice: [diceRattle()],
-         .machine: [machine()], .pushTiles: [pushTiles()], .pushDown: (0..<2).map { _ in pushDown() }, .button: [clack(hardness: 0.4, length: 0.05)]]
+         .machine: [machine()], .pushTiles: [pushTiles()], .pushDown: (0..<2).map { _ in pushDown() }, .button: [clack(hardness: 0.4, length: 0.05)],
+         .step: (0..<5).map { _ in step() }, .cup: (0..<3).map { _ in cup() }, .chair: (0..<2).map { _ in chair() }, .pour: [pour()]]
     }
 
     private func makeBuffer(seconds: Double, _ fill: (inout [Float]) -> Void) -> [Float] {
@@ -292,6 +293,45 @@ private struct Synth: Sendable {
         makeBuffer(seconds: 0.22) { s in
             noiseBand(&s, from: 0, to: Int(0.17 * 44100), gain: 1.6, smooth: 0.35)
             addImpact(&s, at: Int(0.165 * 44100), gain: 0.45, hardness: 0.6)
+        }
+    }
+
+    /// 鞋底踩在瓷砖上：闷的一下，带一点沙沙声。
+    private func step() -> [Float] {
+        makeBuffer(seconds: 0.16) { s in
+            let f = Float.random(in: 78...108), g = Float.random(in: 0.8...1)
+            for i in 0..<s.count { let t = Float(i) / 44100; s[i] += sin(2 * .pi * f * t) * exp(-t / 0.022) * 0.42 * g }
+            noiseBand(&s, from: 0, to: 1900, gain: 0.75 * g, smooth: 0.22)
+            noiseBand(&s, from: 2600, to: 5600, gain: 0.30 * g, smooth: 0.30)
+        }
+    }
+    /// 小瓷杯搁到石桌上。
+    private func cup() -> [Float] {
+        makeBuffer(seconds: 0.28) { s in
+            let k = Float.random(in: 0.94...1.07)
+            for i in 0..<s.count {
+                let t = Float(i) / 44100
+                s[i] = (sin(2 * .pi * 2650 * k * t) * exp(-t / 0.040) * 0.30 + sin(2 * .pi * 4310 * k * t) * exp(-t / 0.026) * 0.20 + sin(2 * .pi * 6900 * k * t) * exp(-t / 0.012) * 0.12 + sin(2 * .pi * 310 * t) * exp(-t / 0.018) * 0.22)
+            }
+        }
+    }
+    /// 椅子腿蹭地。
+    private func chair() -> [Float] {
+        makeBuffer(seconds: 0.55) { s in
+            noiseBand(&s, from: 0, to: Int(0.46 * 44100), gain: 0.9, smooth: 0.10)
+            let f = Float.random(in: 150...190)
+            for i in 0..<Int(0.44 * 44100) { let t = Float(i) / 44100; s[i] += (sin(2 * .pi * f * t) > 0.55 ? 1 : 0) * 0.07 * sin(.pi * t / 0.44) }
+        }
+    }
+    private func pour() -> [Float] {
+        makeBuffer(seconds: 1.3) { s in
+            noiseBand(&s, from: 0, to: Int(1.25 * 44100), gain: 0.35, smooth: 0.42)
+            var t: Float = 0.05
+            while t < 1.15 {                                        // 水泡的咕噜声
+                let f = Float.random(in: 480...1150), a = Int(t * 44100)
+                for i in 0..<1400 where a + i < s.count { let x = Float(i) / 44100; s[a + i] += sin(2 * .pi * f * (1 + 6 * x) * x) * exp(-x / 0.009) * 0.10 }
+                t += Float.random(in: 0.02...0.06)
+            }
         }
     }
 

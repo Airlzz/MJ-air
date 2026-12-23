@@ -25,6 +25,12 @@ extension TableScene {
         lastPick[key] = r
         return r
     }
+    /// 从一堆花样里抽一个，抽完再洗，不会老重复。
+    func draw(_ key: String, _ kinds: [Int]) -> Int {
+        var w = Array(repeating: 0, count: (kinds.max() ?? 0) + 1)
+        for k in kinds { w[k] += 1 }
+        return pick(key, w)
+    }
     private func discardStyle(_ seat: Int) -> DiscardStyle {
         // 拍 甩 放 抛 推 立着倒 扣着翻 磕两下 犹豫 旋
         let w: [[Int]] = [[1, 2, 2, 2, 1, 1, 1, 1, 0, 1], [0, 1, 3, 1, 2, 1, 1, 1, 2, 0], [1, 2, 1, 1, 2, 2, 2, 0, 1, 1], [4, 2, 0, 3, 0, 1, 1, 1, 0, 2]]
