@@ -8,7 +8,7 @@ struct OnlinePanel: View {
     @State private var step = Step.menu
     @State private var code = ""
     @State var variant: VariantID
-    @State private var host = RoomLink.savedHost
+    @State private var host = RoomLink.savedHost == RoomLink.lan ? "" : RoomLink.savedHost
     enum Step { case menu, create, join, match, address }
 
     var body: some View {
@@ -55,22 +55,26 @@ struct OnlinePanel: View {
             Text(why).font(.system(size: 14)).foregroundStyle(Flat.sub).multilineTextAlignment(.center).frame(maxWidth: 460)
             HStack(spacing: 12) {
                 big("再试一次", Flat.ink) { link.connect() }
-                big("填地址", Flat.card, fg: Flat.ink) { step = .address }
+                big("换服务器", Flat.card, fg: Flat.ink) { step = .address }
             }
         } else {
             ProgressView().controlSize(.large).tint(Flat.ink)
             Text(link.state == .searching ? "正在同一个 Wi-Fi 里找服务器…" : link.state == .lost ? "断线了，正在重连…" : "正在连接…").font(.system(size: 17, weight: .bold))
-            Button("手动填地址") { step = .address }.font(.system(size: 14, weight: .semibold)).foregroundStyle(Flat.sub).frame(minHeight: 44)
+            Button("换服务器") { step = .address }.font(.system(size: 14, weight: .semibold)).foregroundStyle(Flat.sub).frame(minHeight: 44)
         }
     }
     private var address: some View {
         VStack(spacing: 14) {
-            Text("填电脑的地址，比如 192.168.1.8。留空就自动找。").font(.system(size: 14)).foregroundStyle(Flat.sub)
-            TextField("自动", text: $host).font(.system(size: 24, weight: .bold)).multilineTextAlignment(.center).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+            Text("留空就连空壳麻将的服务器。也可以填自己电脑的地址，比如 192.168.1.8。").font(.system(size: 14)).foregroundStyle(Flat.sub)
+            TextField("默认服务器", text: $host).font(.system(size: 24, weight: .bold)).multilineTextAlignment(.center).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                 .padding(.horizontal, 16).frame(width: 340, height: 56).background(RoundedRectangle(cornerRadius: 16).fill(Flat.card))
-            big("连接", Flat.ink) { RoomLink.savedHost = host; link.disconnect(); step = .menu; link.connect() }
+            HStack(spacing: 12) {
+                big("连接", Flat.ink) { use(host) }
+                big("找同一 Wi-Fi 的", Flat.card, fg: Flat.ink) { use(RoomLink.lan) }
+            }
         }
     }
+    private func use(_ h: String) { RoomLink.savedHost = h; link.disconnect(); step = .menu; link.connect() }
 
     // MARK: 菜单
 

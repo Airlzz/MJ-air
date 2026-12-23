@@ -1,0 +1,24 @@
+[Unit]
+Description=空壳麻将公网服务器
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=mahjong
+Environment=TZ=Asia/Shanghai
+ExecStart=/opt/mahjong/mahjong-cloud /etc/mahjong/cert.pem /etc/mahjong/key.pem 7788
+Restart=always
+RestartSec=2
+MemoryMax=1500M
+LimitNOFILE=4096
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target
