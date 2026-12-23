@@ -1,5 +1,6 @@
 import Foundation
 import Network
+import CryptoKit
 import Observation
 import MahjongCore
 
@@ -29,7 +30,13 @@ final class RoomLink {
     @ObservationIgnored var onSaid: ((Int, String) -> Void)?
     static let typeName = "_kongke-mj._tcp"
 
-    /// 手填的地址（host 或 host:port），空着就自动找。
+    /// 公网服务器。证书是自己签的，所以只认这一个指纹（证书 DER 的 SHA-256）；换证书要同时改这里。
+    static let cloud = "wss://8.148.233.5:7788"
+    static let cloudPin = "df1a5d8729eeb65b5d2a335c9f1ad3e032e328de3caa74086a92b374c59352a2"
+    /// 地址填这个就在同一个 Wi-Fi 里找。
+    static let lan = "lan"
+
+    /// 手填的地址（host 或 host:port），空着就连公网服务器。
     static var savedHost: String {
         get { ProcessInfo.processInfo.environment["MJ_SERVER"] ?? UserDefaults.standard.string(forKey: "serverHost") ?? "" }
         set { UserDefaults.standard.set(newValue.trimmingCharacters(in: .whitespaces), forKey: "serverHost") }
@@ -55,8 +62,8 @@ final class RoomLink {
 
     private func find() {
         browser?.cancel(); browser = nil
-        let h = Self.savedHost
-        if !h.isEmpty {
+        let h = Self.savedHost.isEmpty ? Self.cloud : Self.savedHost
+        if h != Self.lan {
             guard let u = Self.address(h) else { wanted = false; state = .failed("这个地址不对，检查一下。"); return }
             dial(u)
             return
@@ -92,7 +99,9 @@ final class RoomLink {
         state = tries == 0 ? .connecting : .lost
         c?.stateUpdateHandler = nil
         c?.cancel()
-        let p = NWParameters.tcp, ws = NWProtocolWebSocket.Options()
+        var secure = false
+        if case .url(let u) = e { secure = u.scheme == "wss" }
+        let p = secure ? NWParameters(tls: Self.pinned(), tcp: .init()) : NWParameters.tcp, ws = NWProtocolWebSocket.Options()
         ws.autoReplyPing = true
         ws.maximumMessageSize = 1 << 20
         p.defaultProtocolStack.applicationProtocols.insert(ws, at: 0)
@@ -117,6 +126,17 @@ final class RoomLink {
             self.drop(n)
         }
     }
+    /// 只信任指纹对得上的那张证书，别人冒充不了服务器。
+    private static func pinned() -> NWProtocolTLS.Options {
+        let o = NWProtocolTLS.Options(), pin = cloudPin
+        sec_protocol_options_set_min_tls_protocol_version(o.securityProtocolOptions, .TLSv12)
+        sec_protocol_options_set_verify_block(o.securityProtocolOptions, { _, trust, done in
+            let t = sec_trust_copy_ref(trust).takeRetainedValue()
+            guard let leaf = (SecTrustCopyCertificateChain(t) as? [SecCertificate])?.first else { done(false); return }
+            done(SHA256.hash(data: SecCertificateCopyData(leaf) as Data).map { String(format: "%02x", $0) }.joined() == pin)
+        }, .global())
+        return o
+    }
     private func read(_ n: NWConnection) {
         n.receiveMessage { [weak self, weak n] d, ctx, _, err in
             MainActor.assumeIsolated {
@@ -138,7 +158,7 @@ final class RoomLink {
         tries += 1
         if tries > (token == nil ? 1 : 30) {
             wanted = false
-            state = .failed(token == nil ? "连不上服务器。确认服务器开着，地址没填错。" : "和服务器断开了")
+            state = .failed(token == nil ? "连不上服务器。检查一下网络，稍后再试。" : "和服务器断开了")
             if room != nil { closedReason = "和服务器断开太久" ; room = nil }
             push(.left(reason: "和服务器断开了"))
             return
