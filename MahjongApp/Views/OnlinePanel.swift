@@ -27,7 +27,7 @@ struct OnlinePanel: View {
             .overlay(alignment: .bottom) {
                 if let n = link.notice {
                     Text(n).font(.system(size: 14, weight: .bold)).foregroundStyle(.white).padding(.horizontal, 16).padding(.vertical, 8)
-                        .background(Capsule().fill(Flat.red)).padding(.bottom, 6).allowsHitTesting(false).transition(.opacity)
+                        .background(Capsule().fill(Flat.green)).padding(.bottom, 6).allowsHitTesting(false).transition(.opacity)
                 }
             }
         }
@@ -65,7 +65,7 @@ struct OnlinePanel: View {
     }
     private var address: some View {
         VStack(spacing: 14) {
-            Text("留空就连空壳麻将的服务器。也可以填自己电脑的地址，比如 192.168.1.8。").font(.system(size: 14)).foregroundStyle(Flat.sub)
+            Text("留空就连三个敌人的服务器。也可以填自己电脑的地址，比如 192.168.1.8。").font(.system(size: 14)).foregroundStyle(Flat.sub)
             TextField("默认服务器", text: $host).font(.system(size: 24, weight: .bold)).multilineTextAlignment(.center).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                 .padding(.horizontal, 16).frame(width: 340, height: 56).background(RoundedRectangle(cornerRadius: 16).fill(Flat.card))
             HStack(spacing: 12) {
@@ -92,7 +92,7 @@ struct OnlinePanel: View {
                         }
                     }
                 }
-                big(step == .create ? "开房" : "开始匹配", Flat.red) {
+                big(step == .create ? "开房" : "开始匹配", Flat.green) {
                     link.notice = nil
                     let r = RuleOptions.apply(to: .preset(variant))
                     link.send(step == .create ? .create(rules: r, handWash: Pref.handWash) : .match(rules: r))
@@ -101,9 +101,9 @@ struct OnlinePanel: View {
         case .join: keypad
         default:
             HStack(spacing: 14) {
-                card("开一桌", "拿到房号，发给朋友", "plus", Flat.red) { step = .create }
+                card("开一桌", "拿到房号，发给朋友", "plus", Flat.green) { step = .create }
                 card("输房号", "朋友已经开好了", "number", Flat.blue) { step = .join }
-                card("匹配", "跟别人凑一桌，人不够电脑补", "shuffle", Flat.green) { step = .match }
+                card("匹配", "跟别人凑一桌，人不够电脑补", "shuffle", Flat.ink) { step = .match }
             }
         }
     }
@@ -164,7 +164,7 @@ struct OnlinePanel: View {
                     Text(r.code).font(.system(size: 50, weight: .black)).monospacedDigit().tracking(4).textSelection(.enabled)
                 }
                 Spacer()
-                ShareLink(item: "来打\(r.rules.variant.short)！空壳麻将房号 \(r.code)。打开游戏，点“好友同桌”→“输房号”就能坐下。") {
+                ShareLink(item: "来打\(r.rules.variant.short)！三个敌人房号 \(r.code)。打开游戏，点“好友同桌”→“输房号”就能坐下。") {
                     Label("发给朋友", systemImage: "square.and.arrow.up").font(.system(size: 16, weight: .bold)).padding(.horizontal, 20).frame(height: 50)
                 }
                 .buttonStyle(FlatButtonStyle(fill: Flat.card, radius: 25))
@@ -176,7 +176,7 @@ struct OnlinePanel: View {
                         if i == 0 { Portrait(size: 62) } else if s.empty {
                             Image(systemName: "plus").font(.system(size: 20, weight: .bold)).foregroundStyle(Flat.ink.opacity(0.35)).frame(width: 62, height: 62)
                                 .background(Circle().strokeBorder(Flat.ink.opacity(0.22), style: StrokeStyle(lineWidth: 2, dash: [5, 5])))
-                        } else { Text(String(s.name.prefix(1))).font(.system(size: 28, weight: .black)).foregroundStyle(.white).frame(width: 62, height: 62).background(Circle().fill([Flat.blue, Flat.green, Flat.red, Flat.ink][i])) }
+                        } else { Text(String(s.name.prefix(1))).font(.system(size: 28, weight: .black)).foregroundStyle(.white).frame(width: 62, height: 62).background(Circle().fill([Flat.blue, Flat.green, Flat.green, Flat.ink][i])) }
                         Text(s.empty ? "空位" : s.name).font(.system(size: 14, weight: .bold)).foregroundStyle(s.empty ? Flat.sub : Flat.ink).lineLimit(1)
                     }
                     .frame(maxWidth: .infinity)
@@ -188,7 +188,7 @@ struct OnlinePanel: View {
                 Spacer()
                 if r.iAmHost {
                     let n = r.seats.filter { !$0.empty }.count
-                    big(n == 4 ? "开打" : "开打（电脑补 \(4 - n) 个）", Flat.red) { link.send(.start) }
+                    big(n == 4 ? "开打" : "开打（电脑补 \(4 - n) 个）", Flat.green) { link.send(.start) }
                 } else { Text("等房主开始").font(.system(size: 17, weight: .bold)) }
             }
         }

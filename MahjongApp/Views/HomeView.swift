@@ -1,7 +1,7 @@
 import SwiftUI
 import MahjongCore
 
-/// 主页：左边是棋牌室里喝茶的四个人（3D，见 Scene/Lounge.swift），右边一整块色板，只有一件事——开局。
+/// 主页：整个画面就是棋牌室，功能直接浮在上面，全都是同一种玻璃，没有底板。
 struct HomeOverlay: View {
     let seat: Int
     @Binding var variant: VariantID
@@ -9,34 +9,31 @@ struct HomeOverlay: View {
     var onStart: () -> Void
     var onOpen: (Panel) -> Void
     @AppStorage("nickname") private var nickname = "我"
+    @State private var on = false
     private let record = PlayerRecord.shared
-
-    private var cover: Cover { Cover.all[seat] }
-    private var fg: Color { cover.light ? Flat.ink : .white }
 
     var body: some View {
         ZStack {
-            // 顶栏
             HStack(spacing: 10) {
-                Button { onOpen(.profile) } label: { me }.buttonStyle(.plain)
+                Button { onOpen(.profile) } label: { me }.buttonStyle(GlassButtonStyle(radius: 29))
                     .accessibilityElement(children: .ignore).accessibilityLabel("\(Pref.nickname)，\(record.title)，打开个人主页").accessibilityAddTraits(.isButton)
+                    .modifier(Rise(on: on, order: 0))
                 Spacer()
-                icon("book.closed.fill", "规则") { onOpen(.rules) }
-                icon("gearshape.fill", "设置") { onOpen(.settings) }
+                icon("book.closed.fill", "规则") { onOpen(.rules) }.modifier(Rise(on: on, order: 1))
+                icon("gearshape.fill", "设置") { onOpen(.settings) }.modifier(Rise(on: on, order: 1.6))
             }
             .frame(maxHeight: .infinity, alignment: .top).padding(.top, 16)
 
-            start.frame(width: 286).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing).padding(.top, 34)
+            start.frame(width: 268).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing).padding(.bottom, 40)
 
-            caption.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading).padding(.bottom, 8)
+            caption.modifier(Rise(on: on, order: 3)).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading).padding(.bottom, 14)
         }
-        .foregroundStyle(fg)
-        .animation(.easeInOut(duration: 0.5), value: seat)
+        .foregroundStyle(.white)
         .overlay(alignment: .bottomTrailing) {
-            NoGambling(size: 11)
-                .padding(.horizontal, 12).frame(height: 24).background(Capsule().fill(Flat.ink.opacity(0.82)))
-                .frame(width: 286).allowsHitTesting(false)
+            NoGambling(size: 11).shadow(color: .black.opacity(0.6), radius: 3).frame(width: 268).padding(.bottom, 13)
+                .modifier(Rise(on: on, order: 7)).allowsHitTesting(false)
         }
+        .onAppear { on = true }
     }
 
     private var me: some View {
@@ -47,47 +44,49 @@ struct HomeOverlay: View {
                 Text(record.hands == 0 ? "新来的" : "\(record.title) · \(record.hands) 局").font(.system(size: 12, weight: .semibold)).opacity(0.9)
             }
         }
-        .foregroundStyle(.white)
         .padding(.leading, 6).padding(.trailing, 20).frame(height: 58)
-        .background(Capsule().fill(Flat.ink.opacity(0.82))).contentShape(Capsule())
     }
 
     private func icon(_ name: String, _ label: String, _ act: @escaping () -> Void) -> some View {
-        Button(action: act) { Image(systemName: name).font(.system(size: 17, weight: .bold)).frame(width: 46, height: 46) }
-            .buttonStyle(FlatButtonStyle(fill: fg.opacity(0.14), fg: fg, radius: 23)).accessibilityLabel(label)
+        Button(action: act) { Image(systemName: name).font(.system(size: 17, weight: .bold)).frame(width: 48, height: 48) }
+            .buttonStyle(GlassButtonStyle(radius: 24)).accessibilityLabel(label)
     }
 
     private var start: some View {
         let r = RuleOptions.apply(to: .preset(variant))
-        return VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 4) {
+        return VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 0) {
-                    Text(variant.short).font(.system(size: 40, weight: .black)).lineLimit(1).minimumScaleFactor(0.6)
+                    Text(variant.short).font(.system(size: 38, weight: .black)).lineLimit(1).minimumScaleFactor(0.6)
                         .id(variant).transition(.push(from: .trailing).combined(with: .opacity))
                     Spacer(minLength: 6)
                     arrow("chevron.left", "上一种玩法", -1)
                     arrow("chevron.right", "下一种玩法", 1)
                 }
-                Text(PlayPanel.feature(r) + (r.scoring == .riichi ? "" : " · 底分 \(r.baseScore)")).font(.system(size: 14, weight: .semibold)).opacity(0.92)
+                Text(PlayPanel.feature(r) + (r.scoring == .riichi ? "" : " · 底分 \(r.baseScore)")).font(.system(size: 14, weight: .semibold))
             }
+            .shadow(color: .black.opacity(0.55), radius: 8, y: 1)
+            .padding(.leading, 6)
+            .modifier(Rise(on: on, order: 3))
             Button(action: onStart) {
                 HStack {
-                    Text("开局").font(.system(size: 26, weight: .black))
+                    Text("开局").font(.system(size: 28, weight: .black))
                     Spacer()
                     Image(systemName: "arrow.right").font(.system(size: 22, weight: .heavy))
                 }
-                .padding(.horizontal, 26).frame(height: 68)
+                .padding(.horizontal, 26).frame(height: 70)
             }
-            .buttonStyle(FlatButtonStyle(fill: cover.light ? Flat.red : .white, fg: cover.light ? .white : Flat.ink, radius: 34))
+            .buttonStyle(GlassButtonStyle(radius: 35))
+            .modifier(Rise(on: on, order: 4))
             HStack(spacing: 10) {
-                small("全部玩法", "square.grid.2x2.fill", .play)
-                small("好友同桌", "person.2.fill", .online)
+                small("全部玩法", "square.grid.2x2.fill", .play).modifier(Rise(on: on, order: 5))
+                small("好友同桌", "person.2.fill", .online).modifier(Rise(on: on, order: 5.8))
             }
         }
     }
     private func arrow(_ i: String, _ label: String, _ d: Int) -> some View {
         Button { withAnimation(.spring(duration: 0.3)) { step(d) }; SoundEngine.shared.play(.clack, volume: 0.4) } label: {
-            Image(systemName: i).font(.system(size: 17, weight: .heavy)).frame(width: 40, height: 46).contentShape(Rectangle())
+            Image(systemName: i).font(.system(size: 17, weight: .heavy)).frame(width: 44, height: 46).contentShape(Rectangle())
         }
         .buttonStyle(.plain).accessibilityLabel(label)
     }
@@ -98,9 +97,9 @@ struct HomeOverlay: View {
     private func small(_ t: String, _ i: String, _ p: Panel) -> some View {
         Button { onOpen(p) } label: {
             HStack(spacing: 7) { Image(systemName: i).font(.system(size: 14, weight: .bold)); Text(t).font(.system(size: 15, weight: .bold)) }
-                .frame(maxWidth: .infinity, minHeight: 48)
+                .frame(maxWidth: .infinity, minHeight: 50)
         }
-        .buttonStyle(FlatButtonStyle(fill: Flat.ink.opacity(0.82), fg: .white, radius: 24))
+        .buttonStyle(GlassButtonStyle(radius: 25))
     }
 
     /// 封面人物：点开看介绍，左右滑换人。
@@ -108,34 +107,33 @@ struct HomeOverlay: View {
         let f = Friend.all[seat]!
         return Button { onOpen(.friend) } label: {
             HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(f.name).font(.system(size: 20, weight: .black))
+                FoeFace(index: IntroView.face[seat] ?? 0).frame(width: 33, height: 44)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(f.name).font(.system(size: 19, weight: .black)).contentTransition(.opacity)
                     HStack(spacing: 5) {
-                        ForEach(1..<4, id: \.self) { i in Capsule().fill(.white.opacity(i == seat ? 1 : 0.4)).frame(width: i == seat ? 18 : 6, height: 6) }
+                        ForEach(1..<4, id: \.self) { i in Capsule().fill(.white.opacity(i == seat ? 1 : 0.45)).frame(width: i == seat ? 18 : 6, height: 6) }
                     }
                 }
-                Image(systemName: "chevron.up").font(.system(size: 13, weight: .heavy))
             }
-            .padding(.horizontal, 18).frame(height: 58)
+            .padding(.leading, 10).padding(.trailing, 20).frame(height: 58)
         }
-        .buttonStyle(FlatButtonStyle(fill: Flat.ink.opacity(0.82), fg: .white, radius: 20))
+        .buttonStyle(GlassButtonStyle(radius: 29))
+        .animation(.easeInOut(duration: 0.25), value: seat)
         .accessibilityElement(children: .ignore).accessibilityLabel("牌友\(f.name)，打开介绍").accessibilityAddTraits(.isButton)
         .accessibilityAdjustableAction { onTurn($0 == .increment ? 1 : -1) }
     }
 }
 
-/// 主页右边的整块色板，铺满到屏幕边。
-struct HomeSlab: View {
-    let color: Color
+/// 右边和上下边缘自然暗下去一点，白字才看得清；没有边界，看不出是一块板。
+struct HomeShade: View {
+    @State private var on = false
     var body: some View {
-        GeometryReader { g in
-            let k = FitScale<EmptyView>.factor(g.size), right = max(g.safeAreaInsets.trailing, 22 * k)
-            UnevenRoundedRectangle(topLeadingRadius: 34 * k, bottomLeadingRadius: 34 * k, style: .continuous).fill(color)
-                .frame(width: (286 + 26) * k + right, height: g.size.height + g.safeAreaInsets.top + g.safeAreaInsets.bottom)
-                .frame(width: g.size.width + g.safeAreaInsets.trailing, alignment: .trailing)
-                .offset(y: -g.safeAreaInsets.top)
+        ZStack {
+            LinearGradient(stops: [.init(color: .clear, location: 0.42), .init(color: .black.opacity(0.20), location: 0.66), .init(color: .black.opacity(0.52), location: 1)], startPoint: .leading, endPoint: .trailing)
+            LinearGradient(colors: [.clear, .black.opacity(0.28)], startPoint: .init(x: 0.5, y: 0.7), endPoint: .bottom)
         }
-        .allowsHitTesting(false).accessibilityHidden(true)
+        .ignoresSafeArea().opacity(on ? 1 : 0).allowsHitTesting(false).accessibilityHidden(true)
+        .onAppear { withAnimation(.easeInOut(duration: 1.1)) { on = true } }
     }
 }
 

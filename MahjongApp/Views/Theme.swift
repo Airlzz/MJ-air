@@ -96,9 +96,65 @@ enum Flat {
     static let line = ink.opacity(0.10)
     static let paper = Color(red: 0.945, green: 0.95, blue: 0.94)
     static let card = Color.white
-    static let red = Color(red: 0.890, green: 0.180, blue: 0.150)
+    static let red = Color(red: 0.760, green: 0.240, blue: 0.190)
     static let green = Color(red: 0.035, green: 0.455, blue: 0.330)
     static let blue = Color(red: 0.125, green: 0.275, blue: 0.780)
+    /// 图标的底色，开场、幕布都用它。
+    static let felt = Color(red: 0.075, green: 0.420, blue: 0.300)
+    static let night = Color(red: 0.020, green: 0.125, blue: 0.095)
+}
+
+/// 浮在 3D 画面上的东西只用这一种底：同一块磨砂玻璃，透出后面的房间，深浅一致。
+struct Glass: ViewModifier {
+    var radius: CGFloat
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        content
+            .background { shape.fill(.ultraThinMaterial).environment(\.colorScheme, .dark) }
+            .overlay { shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.34), .white.opacity(0.08)], startPoint: .top, endPoint: .bottom), lineWidth: 1).allowsHitTesting(false) }
+            .contentShape(shape)
+    }
+}
+struct GlassButtonStyle: ButtonStyle {
+    var radius: CGFloat
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(.white)
+            .modifier(Glass(radius: radius))
+            .scaleEffect(configuration.isPressed ? 0.96 : 1)
+            .brightness(configuration.isPressed ? 0.12 : 0)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .onChange(of: configuration.isPressed) { _, down in if down { SoundEngine.shared.play(.clack, volume: 0.4) } }
+    }
+}
+
+/// 从雾里浮上来，一个接一个。
+struct Rise: ViewModifier {
+    var on: Bool
+    var order: Double
+    @Environment(\.accessibilityReduceMotion) private var still
+    func body(content: Content) -> some View {
+        content
+            .opacity(on ? 1 : 0)
+            .offset(y: on || still ? 0 : 26)
+            .blur(radius: on || still ? 0 : 9)
+            .animation(.spring(duration: 0.75, bounce: 0.18).delay(on ? order * 0.09 : 0), value: on)
+    }
+}
+
+/// 图标里那三张牌：0 發、1 中、2 白。敌人脸或者笑脸。
+struct FoeFace: View {
+    var index: Int
+    var foe = true
+    private static var cache: [String: UIImage] = [:]
+    static func image(_ index: Int, _ foe: Bool) -> UIImage {
+        let n = "\(foe ? "foe" : "friend")_\(index)"
+        if let i = cache[n] { return i }
+        let i = (Bundle.main.url(forResource: n, withExtension: "png") ?? Bundle.main.url(forResource: n, withExtension: "png", subdirectory: "UI")).flatMap { UIImage(contentsOfFile: $0.path) } ?? UIImage()
+        cache[n] = i
+        return i
+    }
+    var body: some View { Image(uiImage: Self.image(index, foe)).resizable().scaledToFit().accessibilityHidden(true) }
 }
 
 /// 平面按钮：按下去缩一点。

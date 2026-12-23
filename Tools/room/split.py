@@ -1,4 +1,4 @@
-"""把房间里会动的家具从合并的大网格里拆出来：四把牌椅、四张圆凳、休息区的茶桌、椅子、茶壶、茶杯、抱枕。
+"""把房间里会动的家具从合并的大网格里拆出来：四把牌椅、四张圆凳、休息区的茶桌、椅子、茶壶、茶杯、抱枕，还有右墙的福字（主页的按钮在它前面，要收起来）。
 直接改 USD 数据，不动顶点和 UV，所以烘焙好的贴图照用。拆出来的名字 = 贴图组__光泽度__标签。
 /Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup --python Tools/room/split.py -- MahjongApp/Room
 拆过的会跳过，重复运行没有副作用。重新烘焙房间（room.py）之后要再跑一次。"""
@@ -14,6 +14,7 @@ def tag(group, lo, hi):
     x, y, z = (lo + hi) / 2
     if group == "chairs": return quarter(x, z)
     if group == "ht" and max(abs(x), abs(z)) > .47 and hi[1] < .48: return quarter(x, z)
+    if group == "props": return "fu" if lo[0] > 5.0 and lo[1] > 1.3 and hi[1] < 2.15 and .55 < hi[2] - lo[2] < .75 else None
     if group != "furn": return None
     if lo[1] > .775 and -1.10 < z < -.84:
         if 3.55 < x < 3.755: return "pot"
@@ -42,7 +43,7 @@ for f in ("room", "handtable"):
     path = os.path.join(OUT, f + ".usdc"); st = Usd.Stage.Open(path); jobs = []
     for prim in st.Traverse():
         name = prim.GetParent().GetName()
-        if prim.IsA(UsdGeom.Mesh) and name.count("__") == 1 and name.split("__")[0] in ("chairs", "ht", "furn"): jobs.append(prim)
+        if prim.IsA(UsdGeom.Mesh) and name.count("__") == 1 and name.split("__")[0] in ("chairs", "ht", "furn", "props"): jobs.append(prim)
     for prim in jobs:
         name = prim.GetParent().GetName(); m = UsdGeom.Mesh(prim); group = name.split("__")[0]
         pts = np.array(m.GetPointsAttr().Get()); tri = np.array(m.GetFaceVertexIndicesAttr().Get()).reshape(-1, 3)

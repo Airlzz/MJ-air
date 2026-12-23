@@ -178,7 +178,7 @@ do {
             }.flatMap { ch.pipeline.addHandler(DropOnError()) }
         }
         .bind(host: "0.0.0.0", port: port).wait()
-    print("空壳麻将公网服务器已启动，端口 \(port)")
+    print("三个敌人公网服务器已启动，端口 \(port)")
     withExtendedLifetime(server) { dispatchMain() }
 } catch {
     print("启动失败：\(error)")

@@ -82,8 +82,8 @@ struct SettingsPanel: View {
             line("发热时自动降档", "机身烫了先降分辨率和帧率，凉下来再恢复") { flip($coolDown, "发热时自动降档") }
         case .about:
             VStack(alignment: .leading, spacing: 6) {
-                Text("空壳麻将 \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")").font(.system(size: 20, weight: .black))
-                Text("空壳出品，绝对精品。").font(.system(size: 14))
+                Text("三个敌人 \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")").font(.system(size: 20, weight: .black))
+                Text("坐下之前是朋友。").font(.system(size: 14))
             }
             note("禁止赌博", "本游戏不涉及赌博，仅供娱乐，禁止赌博。积分只记胜负，没有充值，不能兑换，也不能转让。请勿用本游戏的结果进行任何形式的赌博。")
             note("你的数据", "昵称、设置和战绩只存在这台手机上，不会上传。")

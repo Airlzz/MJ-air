@@ -2,27 +2,21 @@ import RealityKit
 import UIKit
 import MahjongCore
 
-/// 主页的配色：右边那块色板跟着封面人物换。中、發、白三色给三位牌友，筒子蓝给自己（个人主页）。
-struct Cover {
-    let seat: Int
-    let wall: UIColor
-    let type: UIColor
-    /// 色板是浅的，界面用深色字。
-    let light: Bool
-
-    static let all: [Cover] = [
-        Cover(seat: 0, wall: UIColor(red: 0.125, green: 0.275, blue: 0.780, alpha: 1), type: UIColor(red: 0.125, green: 0.275, blue: 0.780, alpha: 1), light: false),
-        Cover(seat: 1, wall: UIColor(red: 0.035, green: 0.455, blue: 0.330, alpha: 1), type: UIColor(red: 0.80, green: 0.95, blue: 0.62, alpha: 1), light: false),
-        Cover(seat: 2, wall: UIColor(red: 0.890, green: 0.180, blue: 0.150, alpha: 1), type: UIColor(red: 0.890, green: 0.180, blue: 0.150, alpha: 1), light: false),
-        Cover(seat: 3, wall: UIColor(red: 0.945, green: 0.950, blue: 0.940, alpha: 1), type: UIColor(red: 0.890, green: 0.180, blue: 0.150, alpha: 1), light: true),
-    ]
+/// 墙上大字的颜色：主页是暖白，像打了灯的立体字；个人主页是筒子蓝。
+enum SignColor {
+    static let title = UIColor(red: 1.0, green: 0.965, blue: 0.88, alpha: 1)
+    static let me = UIColor(red: 0.125, green: 0.275, blue: 0.780, alpha: 1)
 }
 
 /// 主页就在棋牌室里：牌桌空着，四个人在旁边喝茶（见 Lounge.swift），墙上是大字。
+/// 进牌桌这段片子演到哪了，字幕跟着换。
+enum IntroBeat: Equatable { case title, foe(Int), table }
+
 extension TableScene {
     private static let hideSigns = ProcessInfo.processInfo.environment["MJ_NOSIGN"] != nil      // 拍头像用
 
-    func startLobby() async {
+    /// attract：刚打开游戏，还没点“开始”，镜头正对着四个人。
+    func startLobby(attract: Bool = false) async {
         showcaseOn = true
         lounge?.close()
         for s in 0..<4 { settle(s) }
@@ -42,12 +36,13 @@ extension TableScene {
         for c in characters { c.setInterest(nil); c.setPosture(0, seconds: 0) }
         let l = Lounge(self)
         lounge = l
+        l.attract = attract
         l.open()
         l.cut()
-        for (_, e) in signs { e.isEnabled = !Self.hideSigns }
+        for (s, e) in signs { e.isEnabled = !Self.hideSigns && s != humanSeat }
     }
 
-    /// 换封面人物：色板换颜色，那位朝镜头看一眼。
+    /// 换封面人物：那位朝镜头看一眼。
     func showCover(_ seat: Int, animated: Bool = true) {
         cover = seat
         if animated { lounge?.greet(seat) }
@@ -56,8 +51,9 @@ extension TableScene {
     func focusLounge(_ seat: Int?) { lounge?.focus = seat }
 
     /// 四个人走到牌桌坐好。
-    func goToTable(hand: Bool) async {
+    func goToTable(hand: Bool, onBeat: @escaping (IntroBeat) -> Void = { _ in }) async {
         if hand != handTable { setTable(hand: hand) }                // 这时牌桌不在画面里
+        lounge?.onBeat = onBeat
         await lounge?.depart()
         leaveLobby()
     }
@@ -72,7 +68,7 @@ extension TableScene {
     private func hangSigns() async {
         guard signs.isEmpty else { return }
         let title = ModelEntity(), name = ModelEntity()
-        if let t = await Self.stencil("cover_title") { Self.paint(title, t, color: Cover.all[2].type, height: 1.02) }
+        if let t = await Self.stencil("cover_title") { Self.paint(title, t, color: SignColor.title, height: 1.02) }
         title.position = [3.33, 1.93, -2.315]
         name.orientation = simd_quatf(angle: -.pi / 2, axis: [0, 1, 0])
         signs = [2: title, humanSeat: name]
@@ -97,9 +93,9 @@ extension TableScene {
         }
         guard let cg = img.cgImage, let tex = try? await TextureResource(image: cg, options: .init(semantic: .color)) else { return }
         let aspect = Float(w / img.size.height)
-        let h = min(lines.count == 1 ? 0.62 : 0.95, 1.30 / aspect)
-        Self.paint(sign, (tex, aspect), color: Cover.all[humanSeat].type, height: h)
-        sign.position = [5.27, 1.72, -1.02]
+        let h = min(lines.count == 1 ? 0.48 : 0.80, 1.30 / aspect)
+        Self.paint(sign, (tex, aspect), color: SignColor.me, height: h)
+        sign.position = [5.27, 1.66, -1.02]
     }
 
     private static func paint(_ e: ModelEntity, _ t: (TextureResource, Float), color: UIColor, height: Float) {

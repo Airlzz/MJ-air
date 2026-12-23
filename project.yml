@@ -31,6 +31,8 @@ targets:
         NSLocalNetworkUsageDescription: 联机时用来找同一个 Wi-Fi 下的麻将服务器。
         NSBonjourServices: [_kongke-mj._tcp]
         NSMicrophoneUsageDescription: 录你自己的报牌声音，只存在这台设备上。
+        ITSAppUsesNonExemptEncryption: false
+        UIRequiresFullScreen: true
         UILaunchScreen:
           UIColorName: Launch
     dependencies:
@@ -40,13 +42,13 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.kongke.mahjong
         PRODUCT_NAME: KongKeMahjong
         GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_CFBundleDisplayName: 空壳麻将
+        INFOPLIST_KEY_CFBundleDisplayName: 三个敌人
         INFOPLIST_KEY_UIStatusBarHidden: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         TARGETED_DEVICE_FAMILY: "1,2"
         SWIFT_VERSION: "5.0"
-        MARKETING_VERSION: "0.8"
+        MARKETING_VERSION: "0.9"
         CURRENT_PROJECT_VERSION: "1"
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: M7W4LJD8J7

@@ -107,7 +107,7 @@ func serve() throws -> NWListener {
     // 广播里带上主机名和端口，手机直接用 ws://主机名:端口 连
     var hostName = ProcessInfo.processInfo.hostName
     if !hostName.hasSuffix(".local") { hostName = (hostName.split(separator: ".").first.map(String.init) ?? hostName) + ".local" }
-    l.service = .init(name: "空壳麻将", type: "_kongke-mj._tcp", txtRecord: NWTXTRecord(["host": hostName, "ip": addresses().first ?? "", "port": String(port)]))
+    l.service = .init(name: "三个敌人", type: "_kongke-mj._tcp", txtRecord: NWTXTRecord(["host": hostName, "ip": addresses().first ?? "", "port": String(port)]))
     var all: [ObjectIdentifier: Connection] = [:]
     l.newConnectionHandler = { c in
         MainActor.assumeIsolated {
@@ -120,7 +120,7 @@ func serve() throws -> NWListener {
     }
     l.stateUpdateHandler = { s in
         switch s {
-        case .ready: print("空壳麻将服务器已启动。手机手动连的话填：\(addresses().map { "\($0):\(port)" }.joined(separator: " 或 "))\n同一个 Wi-Fi 下的手机打开“好友同桌”就能找到。按 Ctrl-C 停止。")
+        case .ready: print("三个敌人服务器已启动。手机手动连的话填：\(addresses().map { "\($0):\(port)" }.joined(separator: " 或 "))\n同一个 Wi-Fi 下的手机打开“好友同桌”就能找到。按 Ctrl-C 停止。")
         case .failed(let e): print("启动失败：\(e)"); exit(1)
         default: break
         }

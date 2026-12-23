@@ -116,6 +116,7 @@ final class Lounge {
         RoomBuilder.move(parts["teatable"] ?? [], by: Self.tableShift)
         RoomBuilder.move(parts["cups"] ?? [], by: Self.tableShift)
         for q in parts["plant"] ?? [] { q.entity.isEnabled = false }                        // 机位就在这盆绿萝的位置
+        for q in parts["fu"] ?? [] { q.entity.isEnabled = false }                           // 主页的按钮浮在这面墙前面，留干净
         for q in parts["pot"] ?? [] { q.entity.isEnabled = false }                          // 换成能拿起来的壶
         // 抱枕挪到沙发右头，左边给人坐
         RoomBuilder.move(parts["pillow0"] ?? [], by: [1.47, 0, -0.01], turn: -0.5, around: [2.93, 0.66, -1.85])
@@ -668,7 +669,8 @@ final class Lounge {
         }
         for s in [0, 3] { moveLoungeChair(s, settled[s] ? Self.perches[s].push : 0) }
         props.removeFromParent()
-        for q in parts["plant"] ?? [] { q.entity.isEnabled = true }
+        for q in (parts["plant"] ?? []) + (parts["fu"] ?? []) { q.entity.isEnabled = true }
+        for c in scene.characters { c.body.isEnabled = true }
         if scene.lounge === self { scene.lounge = nil }
         let f = onSeated; onSeated = nil
         f?.resume()
@@ -685,7 +687,17 @@ final class Lounge {
         let view = simd_normalize(eyes - e), right = simd_normalize(simd_cross(view, [0, 1, 0]))
         return (e, eyes + right * 0.42 - SIMD3<Float>(0, 0.10, 0), 40)
     }
-    var focus: Int?                       // nil = 看全景
+    /// 还没点“开始”：四个人在正中间，画面上什么都没有。
+    static let front = (eye: SIMD3<Float>(3.62, 1.40, 2.20), at: SIMD3<Float>(3.42, 1.10, -1.2), fov: Float(47))
+    var focus: Int? { didSet { scene.signs[0]?.isEnabled = focus == 0 } }          // nil = 看全景；自己的名字只在个人主页亮出来
+    var attract = false
+    /// 开场幕布拉开时，镜头从远处慢慢推进来。
+    func pushIn() { eye = [2.35, 1.95, 2.35]; at = [3.0, 0.95, -1.0]; eyeV = .zero; atV = .zero; scene.camera.camera.fieldOfViewInDegrees = scene.fitted(60); slowly = 3.2 }
+    private var slowly: Float = 0
+    var onBeat: ((IntroBeat) -> Void)?
+    private var beat: IntroBeat?
+    private static let title: Float = 1.7, each: Float = 1.75, sweep: Float = 4.6
+    private static let order = [3, 2, 1]              // 谁先起身先拍谁
     private var eye = wide.eye, at = wide.at, eyeV = SIMD3<Float>(), atV = SIMD3<Float>(), clock: Float = 0
     private var drift: Float = 0
 
@@ -693,23 +705,60 @@ final class Lounge {
     private func shot() -> (eye: SIMD3<Float>, at: SIMD3<Float>, fov: Float) {
         guard leaving else {
             if let f = focus { return Self.portrait(f) }
-            var w = Self.wide
+            var w = attract ? Self.front : Self.wide
             if let b = scene.view?.bounds.size, b.width < b.height * 1.7 { w.fov += 6 }         // iPad、折叠屏：两边的人别被裁掉
             return w
         }
-        if clock < 1.5 { return ([3.75, 1.52, 2.02], [3.05, 0.98, -0.9], 50) }
-        if clock < 4.2 { return ([2.75, 1.72, 2.08], [1.75, 0.92, -0.35], 54) }
-        if settled[0] { return ([0.10, 1.86, 1.62], [0, 0.76, -0.05], 60) }          // 跟到“我”身后，接着就是第一人称
+        switch beat {
+        case .title, nil: return ([3.75, 1.30, 1.75], [3.15, 1.02, -0.9], 46)
+        case .foe(let s): return hero(s)
+        case .table:
+            if settled[0] { break }
+            // 绕着牌桌转半圈，一边转一边往下贴，最后停在“我”身后
+            let k = ease(0, Self.sweep, clock - Self.title - Self.each * 3), a = 0.10 + k * 1.30, d = 2.35 - k * 0.65
+            return ([cos(a) * d, (stool ? 1.35 : 1.62) + sin(.pi * min(1, k * 1.05)) * 0.55 + k * (stool ? 0.10 : 0.34), sin(a) * d], [0, 0.80 - k * 0.04, 0], 50)
+        }
+        if settled[0] { return ([0.10, stool ? 1.80 : 1.98, 1.55], [0, 0.76, -0.05], 60) }          // 跟到“我”身后，接着就是第一人称
         return ([1.75, 1.98, 1.98], [0.02, 0.70, -0.12], 56)
+    }
+    /// 给敌人的正脸特写：镜头压低一点，跟着他走，人在画面右边，左边留给名字。
+    private func hero(_ s: Int) -> (eye: SIMD3<Float>, at: SIMD3<Float>, fov: Float) {
+        let g = guests[s].pose, m = scene.characters[s].mouthPoint, f = BodyPose.forward(g.yaw), r = BodyPose.right(g.yaw)
+        let e = m + f * 1.55 + r * 0.45 + SIMD3<Float>(0, -0.16, 0)
+        let view = simd_normalize(m - e), right = simd_normalize(simd_cross(view, [0, 1, 0]))
+        return (e, m - right * 0.36 - SIMD3<Float>(0, 0.10, 0), 40)
+    }
+    /// 换到下一段字幕；换段就是剪一刀。
+    private func edit() {
+        let k = Int((clock - Self.title) / Self.each), now: IntroBeat = clock < Self.title ? .title : k < Self.order.count ? .foe(Self.order[k]) : .table
+        guard now != beat else { return }
+        beat = now
+        // 特写里别让走在前头的人挡住镜头；反正是剪辑点，看不出来
+        for (s, c) in scene.characters.enumerated() {
+            if case .foe(let who) = now, s != who {
+                let d = scene.characters[s].mouthPoint - scene.characters[who].mouthPoint
+                c.body.isEnabled = simd_dot(d, BodyPose.forward(guests[who].pose.yaw)) < -0.7
+            } else { c.body.isEnabled = true }
+        }
+        if now != .title {
+            let g = shot()
+            eye = g.eye; at = g.at; eyeV = .zero; atV = .zero
+            scene.camera.camera.fieldOfViewInDegrees = scene.fitted(g.fov)
+        }
+        onBeat?(now)
     }
     private func shoot(_ dt: Float) {
         if let d = TableScene.debugCamera { scene.camera.transform = d.0; scene.camera.camera.fieldOfViewInDegrees = d.1; return }
-        clock += leaving ? dt : 0
+        if leaving { clock += dt; edit() }
         drift += dt
         var g = shot()
         scene.fovGoal = g.fov
         if !leaving { g.eye += [sin(drift * 0.21) * 0.045, sin(drift * 0.16) * 0.018, 0] }
-        let w: Float = leaving ? 1.7 : 3.4, h = min(dt, 0.05)
+        var w: Float = leaving ? 1.7 : 3.4
+        if case .foe = beat { w = 9 }                      // 贴着人走
+        if beat == .table, !settled[0] { w = 7 }
+        if slowly > 0, !leaving { slowly -= dt; w = 1.25 }
+        let h = min(dt, 0.05)
         eyeV += ((g.eye - eye) * (w * w) - eyeV * (2 * w)) * h; eye += eyeV * h
         atV += ((g.at - at) * (w * w) - atV * (2 * w)) * h; at += atV * h
         scene.camera.transform = TableScene.look(from: eye, at: at)

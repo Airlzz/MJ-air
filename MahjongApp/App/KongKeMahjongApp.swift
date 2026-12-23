@@ -26,8 +26,11 @@ struct RootView: View {
     @State private var panel: Panel?
     @State private var ready = false
     @State private var splash = true
-    @State private var curtain: Color?          // 离桌、跳过时的幕布，用封面的颜色
+    @State private var curtain: Color?          // 离桌、跳过时的幕布
     @State private var walking = false          // 四个人正从茶几走去牌桌
+    @State private var beat: IntroBeat?         // 片头演到哪了
+    @State private var gate = true              // 还没点“开始”：画面上只有房间和人
+    @State private var table = ""               // 片头报的玩法名
     @State private var friend = Int(ProcessInfo.processInfo.environment["MJ_COVER"] ?? "") ?? 2
     @State private var variant = Pref.lastVariant ?? .sichuanBloodBattle
     @State private var lastDrag: CGSize = .zero
@@ -62,7 +65,7 @@ struct RootView: View {
                     .onEnded { v in
                         lastDrag = .zero
                         if let c = controller, case .dice = c.phase { c.flickDice([Float(v.predictedEndTranslation.width / 260), Float(-v.predictedEndTranslation.height / 260)]); return }
-                        if controller == nil, panel == nil, !splash, abs(v.translation.width) > 40 { turn(v.translation.width < 0 ? 1 : -1) }
+                        if controller == nil, panel == nil, !splash, !gate, abs(v.translation.width) > 40 { turn(v.translation.width < 0 ? 1 : -1) }
                     }
             )
             .simultaneousGesture(
@@ -80,9 +83,12 @@ struct RootView: View {
                 FitScale { HUDView(controller: c, onExit: leaveTable, onSettings: { panel = .settings }) }
                     .transition(.opacity)
             } else if walking {
+                if let beat { IntroView(beat: beat, mode: table, foes: foes).transition(.opacity) }
                 FitScale { skipButton }.transition(.opacity)
-            } else if ready, panel == nil, env["MJ_NOUI"] == nil {          // MJ_NOUI：拍宣传图时不要界面
-                HomeSlab(color: Color(uiColor: Cover.all[friend].wall)).animation(.easeInOut(duration: 0.5), value: friend).transition(.move(edge: .trailing))
+            } else if ready, gate, !splash {
+                StartGate(onTap: begin).transition(.opacity)
+            } else if ready, !gate, panel == nil, env["MJ_NOUI"] == nil {          // MJ_NOUI：拍宣传图时不要界面
+                HomeShade().transition(.opacity)
                 FitScale {
                     HomeOverlay(seat: friend, variant: $variant, onTurn: turn,
                                 onStart: { sit(RuleOptions.apply(to: .preset(variant))) }, onOpen: open)
@@ -94,11 +100,20 @@ struct RootView: View {
 
             if let curtain { curtain.ignoresSafeArea().transition(.opacity) }
             if splash {
-                SplashView(ready: ready, onLeave: { scene.showCover(friend, animated: false) }) { splash = false }
+                SplashView(ready: ready, onLeave: { scene.showCover(friend, animated: false); if gate { scene.lounge?.pushIn() } }) {
+                    splash = false
+                    if env["MJ_AUTO"] != nil {          // 调试：自动点“开始”，再自动开局
+                        Task {
+                            try? await Task.sleep(for: .seconds(4)); begin()
+                            try? await Task.sleep(for: .seconds(4)); sit(RuleOptions.apply(to: .preset(variant)))
+                        }
+                    }
+                }
             }
         }
         .animation(.easeInOut(duration: 0.28), value: panel)
         .animation(.easeInOut(duration: 0.4), value: controller == nil)
+        .animation(.easeOut(duration: 0.35), value: gate)
         .background(Color.black)
         .onChange(of: phase) { _, p in
             switch p {
@@ -114,7 +129,7 @@ struct RootView: View {
             SoundEngine.shared.start()
             if env["MJ_FPS"] != nil { scene.logFrames = true }                    // 调试：主页也打印帧率
             if let v = env["MJ_PLAY"], let id = VariantID(rawValue: v) {          // 调试：直接开局
-                splash = false
+                splash = false; gate = false
                 await scene.buildRoom()
                 ready = true                                                      // 不管怎么进来的，离桌后主页都要能用
                 if env["MJ_WALK"] != nil { await scene.startLobby(); try? await Task.sleep(for: .seconds(4)) }      // 调试：从茶几走过去
@@ -124,7 +139,8 @@ struct RootView: View {
             try? await Task.sleep(for: .seconds(0.1))
             await scene.buildRoom()
             scene.cover = friend
-            await scene.startLobby()
+            if env["MJ_ONLINE"] != nil || env["MJ_PANEL"] != nil || RoomLink.unfinished { gate = false }      // 直接回桌、调试：不等点击
+            await scene.startLobby(attract: gate)
             ready = true
             if RoomLink.unfinished, env["MJ_ONLINE"] == nil, env["MJ_PANEL"] == nil { panel = .online; link.connect() }      // 上次没打完，直接回桌
             if let o = env["MJ_ONLINE"] {                                         // 调试：create:玩法 开房；join:文件 读房号加入
@@ -166,6 +182,27 @@ struct RootView: View {
         scene.view?.apply()
     }
 
+    /// 点了屏幕：镜头让到一边，功能一个个浮出来。
+    private func begin() {
+        guard gate else { return }
+        SoundEngine.shared.play(.clack, volume: 0.7)
+        scene.lounge?.attract = false
+        scene.lounge?.greet(friend)
+        Task { try? await Task.sleep(for: .seconds(0.85)); gate = false }
+    }
+    /// 片头字幕：单机是三位牌友，联机是真人就写他的名字。
+    private var foes: [Int: (name: String, line: String)] {
+        var r: [Int: (name: String, line: String)] = [:]
+        let room = link.room
+        for s in 1..<4 {
+            let f = Friend.all[s]!
+            if let room, room.playing, s < room.seats.count, !room.seats[s].isBot { r[s] = (room.seats[s].name, "你的好友，今天是你的敌人。") }
+            else if let room, room.playing, s < room.seats.count { r[s] = (room.seats[s].name, "电脑。不会手下留情。") }
+            else { r[s] = (f.name, "“\(f.line)”") }
+        }
+        return r
+    }
+
     private func open(_ p: Panel) {
         panel = p
         scene.focusLounge(p == .profile ? 0 : p == .friend ? friend : nil)
@@ -187,20 +224,21 @@ struct RootView: View {
         guard controller == nil, curtain == nil, !walking else { return }
         if env["MJ_PLAY"] == nil, !online { Pref.lastVariant = r.variant; variant = r.variant }
         UIApplication.shared.isIdleTimerDisabled = true     // 打牌时不自动锁屏
+        table = r.variant.short; beat = nil
         withAnimation(.easeInOut(duration: 0.45)) { walking = true; panel = nil }
         Task {
             let hand = online ? link.room?.handWash ?? false : Pref.handWash
-            if env["MJ_PLAY"] != nil, env["MJ_WALK"] == nil { scene.setTable(hand: hand); scene.leaveLobby() } else { await scene.goToTable(hand: hand) }
+            if env["MJ_PLAY"] != nil, env["MJ_WALK"] == nil { scene.setTable(hand: hand); scene.leaveLobby() } else { await scene.goToTable(hand: hand) { b in withAnimation(.easeOut(duration: 0.2)) { beat = b } } }
             let c = GameController(rules: r, scene: scene, link: online ? link : nil)
             controller = c
-            walking = false
+            withAnimation(.easeInOut(duration: 0.5)) { walking = false }
             c.start()
         }
     }
     /// 等不及看他们走过去，点一下直接开打。
     private var skipButton: some View {
         Button {
-            withAnimation(.easeIn(duration: 0.18)) { curtain = Color(uiColor: Cover.all[friend].wall) }
+            withAnimation(.easeIn(duration: 0.18)) { curtain = Flat.night }
             Task {
                 try? await Task.sleep(for: .seconds(0.2))
                 scene.lounge?.skip()
@@ -210,8 +248,8 @@ struct RootView: View {
         } label: {
             HStack(spacing: 6) { Text("跳过"); Image(systemName: "forward.end.fill") }.font(.system(size: 15, weight: .bold)).padding(.horizontal, 20).frame(height: 46)
         }
-        .buttonStyle(FlatButtonStyle(fill: Flat.ink.opacity(0.72), fg: .white, radius: 23))
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing).padding(.bottom, 14)
+        .buttonStyle(GlassButtonStyle(radius: 23))
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing).padding(.bottom, 44)
     }
 
     /// 联机房开打了就入座；已经坐在另一间房的桌上，先收掉那一桌。
@@ -231,7 +269,7 @@ struct RootView: View {
 
     private func leaveTable() {
         guard let c = controller, curtain == nil else { return }
-        withAnimation(.easeIn(duration: 0.28)) { curtain = Color(uiColor: Cover.all[friend].wall) }
+        withAnimation(.easeIn(duration: 0.28)) { curtain = Flat.night }
         UIApplication.shared.isIdleTimerDisabled = false
         Task {
             try? await Task.sleep(for: .seconds(0.32))

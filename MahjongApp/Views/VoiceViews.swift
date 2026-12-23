@@ -123,7 +123,7 @@ struct RecordVoiceView: View {
             VStack(spacing: 14) {
                 Text("第 \(r.index + 1) 句，共 \(VoiceLine.all.count) 句 · 已录 \(r.done.count) 句").font(.system(size: 14, weight: .semibold)).foregroundStyle(Flat.sub)
                 Text(r.line.zh).font(.system(size: 44, weight: .black)).lineLimit(1).minimumScaleFactor(0.5).padding(.horizontal, 20)
-                if r.denied { Text("没有麦克风权限。到 设置 → 空壳麻将 里打开麦克风。").font(.system(size: 14, weight: .bold)).foregroundStyle(Flat.red) }
+                if r.denied { Text("没有麦克风权限。到 设置 → 三个敌人 里打开麦克风。").font(.system(size: 14, weight: .bold)).foregroundStyle(Flat.red) }
                 else { Text(r.done.contains(r.line.k) ? "这句录过了，再录会替换" : "像平时打牌那样喊出来").font(.system(size: 14)).foregroundStyle(Flat.sub) }
                 HStack(spacing: 14) {
                     icon("chevron.left", "上一句") { r.move(-1) }
