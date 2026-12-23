@@ -26,7 +26,7 @@
 </p>
 <p align="center">
   <img src="docs/img/table.jpg" width="49%" alt="四川血战对局">
-  <img src="docs/img/foe.jpg" width="49%" alt="片头：敌人三，王叔">
+  <img src="docs/img/foe.jpg" width="49%" alt="片头：敌人二，李姐">
 </p>
 
 ## 最近更新
@@ -96,4 +96,4 @@ cd MJ-air/MahjongServer && swift run -c release mahjong-server
 
 ---
 
-本游戏仅供娱乐，禁止用于赌博。截图来自 iOS 模拟器。
+本游戏仅供娱乐，禁止用于赌博。截图来自 iOS 模拟器。[隐私政策](docs/隐私政策.md)
