@@ -23,4 +23,4 @@ cat > "$OUT/export.plist" <<P
 </dict></plist>
 P
 xcodebuild -exportArchive -archivePath "$OUT/KongKe.xcarchive" -exportOptionsPlist "$OUT/export.plist" -exportPath "$OUT/ipa" -allowProvisioningUpdates > "$OUT/export.log" 2>&1 || { grep -iE "error" "$OUT/export.log" | sort -u | head; exit 1; }
-echo "完成（$DEST）"; ls -la "$OUT/ipa"
+echo "完成（$DEST）"; [ "$DEST" = upload ] || ls -la "$OUT/ipa"
