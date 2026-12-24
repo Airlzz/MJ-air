@@ -31,6 +31,7 @@ final class Lounge {
         var feet = Pair(SIMD3<Float>(), SIMD3<Float>())
         var tilt: Float = 0
         var busy = false
+        var steps = Pair(FootLock(), FootLock())
         init(_ p: Perch, _ c: Entity) { perch = p; cup = c }
     }
 
@@ -99,8 +100,10 @@ final class Lounge {
                 c.setGrip(side, 0); c.setRaise(side, 0); c.setSip(side, 0); c.setAim(nil, side: side)
                 scene.animator.stop(c.effectors[side])
                 c.effectors[side].position = lap(s, side)
+                c.letGo(side)
             }
             c.lookTarget = head(speaker)
+            c.performer?.settle(.chair, fade: 0.01)
         }
         Self.buildPot(pot)
         pot.position = Self.potHome
@@ -144,8 +147,10 @@ final class Lounge {
         var b = BodyPose(ground: p.ground, yaw: p.yaw, hip: p.hip, lean: p.lean)
         let h = scene.characters[s].build.ankle, r = BodyPose.right(p.yaw), f = BodyPose.forward(p.yaw)
         let w: Float = s % 2 == 1 ? 0.15 : 0.085                                              // 男的膝盖分开点，女的并拢
+        if scene.characters[s].performer != nil { b.mocap = true; b.lean = 0 }
         for i in 0..<2 {
             let x: Float = i == 0 ? -1 : 1
+            if b.mocap { b.ankle[i] = p.ground + simd_quatf(angle: p.yaw, axis: [0, 1, 0]).act(scene.characters[s].clipAnkle(i)); b.footYaw[i] = p.yaw; continue }
             b.ankle[i] = p.ground + r * x * w + f * (0.38 + x * 0.03) + [0, h, 0]
             b.footYaw[i] = p.yaw - x * (s % 2 == 1 ? 0.22 : 0.05)
         }
@@ -159,12 +164,15 @@ final class Lounge {
         guard !over else { return }
         for (s, g) in guests.enumerated() {
             let c = scene.characters[s]
+            c.performer?.step(dt)
             if leaving {
                 if g.drive == nil, !g.stages.isEmpty { g.drive = g.stages.removeFirst()() }
                 if let d = g.drive, !d(dt) {
                     g.drive = nil
                     if g.stages.isEmpty { arrived(s) }
                 }
+            } else if g.pose.mocap {
+                plant(s, dt, ground: g.perch.ground, yaw: g.perch.yaw)
             } else {
                 for i in 0..<2 {                                   // 换脚的位置：抬一点再放下
                     let d = g.feet[i] - g.pose.ankle[i], far = simd_length(SIMD2(d.x, d.z)), h = c.build.ankle
@@ -174,9 +182,21 @@ final class Lounge {
             if over { return }
             if settled[s] { continue }
             c.setFree(g.pose)
+            if facing == s, !leaving { c.lookTarget = eye }
             for i in 0..<2 { if let t = g.track[i] { g.trackT[i] += dt; c.effectors[i].position = t(g.trackT[i]) } }
         }
         shoot(dt)
+    }
+    /// 按动作数据给脚找落点，踩住就不动。
+    private func plant(_ s: Int, _ dt: Float, ground: SIMD3<Float>, yaw: Float) {
+        let g = guests[s], c = scene.characters[s]
+        guard let p = c.performer?.pose else { return }
+        let q = simd_quatf(angle: yaw, axis: [0, 1, 0])
+        for i in 0..<2 {
+            let a = ground + q.act(c.clipAnkle(i)), was = g.steps[i].locked
+            (g.pose.ankle[i], g.pose.footYaw[i]) = g.steps[i].solve(a, yaw, planted: p.plant[i], dt)
+            if leaving, g.steps[i].locked, !was, g.steps[i].travelled > 0.12 { SoundEngine.shared.play(.step, volume: 0.10); g.steps[i].travelled = 0 }
+        }
     }
     /// 人物摆好之后：手里的杯子贴着指尖。
     func after() {
@@ -212,6 +232,7 @@ final class Lounge {
         guests[s].track[side] = nil
         c.setGrip(side, 0); c.setRoll(side, 0.2); c.setSip(side, 0); c.setRaise(side, 0); c.setAim(nil, side: side)
         scene.animator.launch(c.effectors[side], to: Transform(translation: lap(s, side)), duration: t, arc: 0.03, ease: .reach)
+        c.letGo(side)
     }
 
     /// 轮流说话：有人讲，别人看着他、点头，讲完有时一起笑。
@@ -219,10 +240,10 @@ final class Lounge {
         await pause(0.8)
         while !stopped {
             let old = speaker
-            speaker = (0..<4).filter { $0 != old }.randomElement()!
+            speaker = (0..<4).filter { $0 != old && $0 != facing }.randomElement()!
             let long = Double.random(in: 2.2...4.6), me = speaker, c = scene.characters[me]
             let to = (0..<4).filter { $0 != me }.randomElement()!
-            for s in 0..<4 where s != me && !guests[s].busy { listen(s, me, after: Double.random(in: 0.05...0.5)) }
+            for s in 0..<4 where s != me && s != facing && !guests[s].busy { listen(s, me, after: Double.random(in: 0.05...0.5)) }
             c.lookTarget = head(to)
             c.talk(Float(long))
             c.setMood(Float.random(in: 0.1...0.6), seconds: Float(long))
@@ -243,6 +264,9 @@ final class Lounge {
             guard let self, !self.stopped, !self.guests[s].busy else { return }
             let c = self.scene.characters[s]
             c.lookTarget = self.head(who)
+            if let p = c.performer, !p.overlaying, Float.random(in: 0...1) < 0.55 {             // 听着，点头应两声
+                p.overlay(["gestic_listen_accept_01", "gestic_listen_accept_03", "gestic_listen_neutral_01", "gestic_listen_relaxed_01"].randomElement()!, seconds: .random(in: 2...3.6), fadeIn: 0.5, fadeOut: 0.7, weight: 0.75)
+            }
             for _ in 0..<Int.random(in: 0...3) {                                                // 点头
                 await self.pause(Double.random(in: 0.4...1.1))
                 if self.stopped { return }
@@ -251,9 +275,10 @@ final class Lounge {
         })
     }
     private func laugh() async {
-        for s in 0..<4 where !guests[s].busy {
+        for s in 0..<4 where !guests[s].busy && s != facing {
             let c = scene.characters[s]
             c.setMood(1, seconds: Float.random(in: 1.4...2.4))
+            c.performer?.overlay(Bool.random() ? "gestic_laugh_low" : "gestic_laugh_loud", from: .random(in: 0.3...1.2), seconds: .random(in: 1.8...3.2), fadeIn: 0.35, fadeOut: 0.8, weight: 0.9)
             c.setPosture(Float.random(in: -0.16 ... -0.06), seconds: 1.2)
             c.talk(Float.random(in: 0.4...0.9))
         }
@@ -272,6 +297,12 @@ final class Lounge {
     private func gesture(_ s: Int, _ seconds: Double) async {
         let g = guests[s], c = scene.characters[s]
         guard !g.busy else { return }
+        if let p = c.performer {
+            let k = ["gestic_talk_neutral_01", "gestic_talk_neutral_02", "gestic_talk_relaxed_01", "gestic_talk_excited_01"][scene.draw("talk-\(s)", [0, 0, 1, 1, 2, 2, 3])]
+            p.overlay(k, from: .random(in: 0.8...16), seconds: Float(seconds) + 0.3, rate: .random(in: 0.92...1.06), fadeIn: 0.5, fadeOut: 0.7)
+            c.setPosture(Float.random(in: 0.02...0.08), seconds: Float(seconds))
+            return
+        }
         g.busy = true
         defer { if !over { g.busy = false } }
         let both = Float.random(in: 0...1) < 0.35, kind = Int.random(in: 0...2)
@@ -299,12 +330,15 @@ final class Lounge {
         await pause(Double.random(in: 0.3...1.6) + Double(s) * 0.9)
         while !stopped {
             let g = guests[s], c = scene.characters[s]
-            if !g.busy {
-                let kinds = s == 1 ? [0, 0, 1, 2, 3, 4] : [0, 0, 0, 2, 3, 4, 5]
+            if !g.busy, facing != s {
+                let real = c.performer != nil                                // 挠头、摸脸这些小动作由 Performer 自己插
+                let kinds = real ? (s == 1 ? [0, 0, 1, 6, 6, 6] : [0, 0, 6, 6, 6]) : s == 1 ? [0, 0, 1, 2, 3, 4] : [0, 0, 0, 2, 3, 4, 5]
                 g.busy = true
                 switch Self.forced ?? scene.draw("lounge-\(s)", kinds) {
-                case 0: await drink(s)
+                case 0:
+                    if guests.filter({ $0.held != nil }).count >= 2 { await pause(1.5) } else { await drink(s) }          // 别齐刷刷一起举杯
                 case 1: await pour(s)
+                case 6: await pause(Double.random(in: 1.5...3.5))
                 case 2:                                                    // 往后靠，手搭开
                     c.setPosture(-0.20, seconds: Float.random(in: 3...5))
                     c.lookTarget = [Float.random(in: 2.6...4.2), 1.5, 0.6]
@@ -505,8 +539,33 @@ final class Lounge {
     /// 椅子要拉出来多少。
     private var pull: Float { stool ? 0.24 : 0.42 }
 
+    /// 坐下前该站在哪、朝哪：照着“侧身迈进去坐下”那段动作倒推。
+    private func entry(_ s: Int) -> (at: SIMD3<Float>, yaw: Float, clip: String) {
+        let c = scene.characters[s], side = Self.sideOf[s], turn = Float(s) * .pi / 2, clip = side > 0 ? "sit_down_chair_left" : "sit_down_chair_right"
+        let yaw = turn + side * .pi / 2, seat = Self.seat(s, 0, 0, 0.80 + pull)
+        guard let a = c.performer?.edge(clip, end: false), let b = c.performer?.edge(clip, end: true) else { return (seat, yaw, clip) }
+        let d = (b.pelvis - a.pelvis) * c.motionScale
+        return (seat - simd_quatf(angle: yaw, axis: [0, 1, 0]).act([d.x, 0, d.z]), yaw, clip)
+    }
+
+    /// 拉椅子时离椅背近一点，坐的时候再往前迈。
+    private func aside(_ s: Int) -> SIMD3<Float> { scene.characters[s].performer?.woman == true && !stool ? Self.seat(s, 0, 0, 0.24) : .zero }
+
     private func script(_ s: Int) -> [() -> (Float) -> Bool] {
         let side = Self.sideOf[s], d = Float(Self.delay[s])
+        if scene.characters[s].performer != nil {
+            return [
+                { [unowned self] in wait(d * 0.6) },
+                { [unowned self] in letGo(s) },
+                { [unowned self] in wait(d * 0.4) },
+                { [unowned self] in rollBack(s) },
+                { [unowned self] in getUp(s) },
+                { [unowned self] in stroll(s) },
+                { [unowned self] in drawChair(s) },
+                { [unowned self] in stepIn(s) },
+                { [unowned self] in shuffleIn(s) },
+            ]
+        }
         return [
             { [unowned self] in wait(d * 0.6) },
             { [unowned self] in letGo(s) },
@@ -635,6 +694,154 @@ final class Lounge {
         }
     }
 
+    // MARK: 真人动作版
+
+    /// 坐着把椅子往后蹭开，给腿腾地方。沙发不用。
+    private func rollBack(_ s: Int) -> (Float) -> Bool {
+        let g = guests[s], c = scene.characters[s], p = g.perch
+        for i in 0..<2 { c.letGo(i) }
+        c.performer?.stance = nil
+        c.performer?.endOverlay()
+        c.lookTarget = Self.routes[s][1] + [0, 1.25, 0]
+        guard p.chair != nil else { return { _ in false } }
+        SoundEngine.shared.play(.chair, volume: 0.20)
+        var t: Float = 0
+        return { [unowned self] dt in
+            t += dt
+            let k = ease(0, 0.62, t), at = p.ground - BodyPose.forward(p.yaw) * p.push * k
+            g.pose.ground = at
+            g.pose.lean = 0.16 * sin(.pi * min(1, t / 0.62))
+            plant(s, dt, ground: at, yaw: p.yaw)
+            moveLoungeChair(s, p.push * k)
+            return t < 0.62
+        }
+    }
+    private static let tempo: [Float] = [1.02, 0.90, 1.0, 1.12]
+
+    private func getUp(_ s: Int) -> (Float) -> Bool {
+        let g = guests[s], c = scene.characters[s], m = c.performer!, k = c.motionScale, from = g.pose.ground, yaw = g.pose.yaw, hip = g.pose.hip
+        m.play("sit_stand_up_chair_01", rate: Self.tempo[s] * 1.08, fade: 0.35)
+        let p0 = m.edge("sit_stand_up_chair_01", end: false)!.pelvis
+        return { [unowned self] dt in
+            let p = m.pose.pelvis, x = m.time / m.length
+            let d = (p - p0) * k
+            g.pose.ground = from + simd_quatf(angle: yaw, axis: [0, 1, 0]).act([d.x, 0, d.z])
+            g.pose.hip = p.y * k + (hip - p0.y * k) * (1 - ease(0.12, 0.62, x))
+            g.pose.lean *= max(0, 1 - dt * 6)
+            plant(s, dt, ground: g.pose.ground, yaw: yaw)
+            return x < 0.80                                               // 站直了就走，不等最后那一下立定
+        }
+    }
+
+    /// 走过去：起步、走几个来回、收步，都是真人的步子；路线多长就把步幅匀一匀。
+    private func stroll(_ s: Int) -> (Float) -> Bool {
+        let g = guests[s], c = scene.characters[s], m = c.performer!, k = c.motionScale, goal = entry(s)
+        let route = Route([g.pose.ground] + Self.routes[s] + [goal.at + aside(s)])
+        func span(_ n: String) -> Float { -(m.edge(n, end: true)!.pelvis.z - m.edge(n, end: false)!.pelvis.z) * k }
+        let a = span("walk_start"), b = span("walk_neutral"), z = span("walk_stop")
+        let n = max(0, Int(((route.length - a - z) / b).rounded())), stretch = route.length / (a + z + b * Float(n))
+        // 朝向一路累加，最后一段转到要坐的方向
+        var y = g.pose.yaw, list: [Float] = []
+        for i in 0...max(1, Int(route.length / 0.05)) { y = turned(y, route.yaw(Float(i) * 0.05), 1); list.append(y) }
+        let from = g.pose.yaw, last = turned(y, goal.yaw, 1), rate = Self.tempo[s], stand = g.pose.hip
+        var done: Float = 0, part = 0, left = n, yaw = from, clock: Float = 0
+        m.play("walk_start", rate: rate, fade: 0.30)
+        return { [unowned self] dt in
+            clock += dt
+            var here = -m.pose.pelvis.z * k
+            if m.ended {
+                done += part == 0 ? a : part == 1 ? b : z
+                let over = max(0, m.time - m.length)                       // 多出来的零头带到下一圈，步子才匀
+                if part == 2 { here = 0 } else {
+                    if left > 0 { part = 1; left -= 1; m.play("walk_neutral", from: over, rate: rate, fade: 0.10) } else { part = 2; m.play("walk_stop", from: over, rate: rate, fade: 0.10) }
+                    here = -m.pose.pelvis.z * k
+                }
+            }
+            let gone = min(route.length, (done + here) * stretch), i = min(Float(list.count - 1), gone / 0.05), lo = Int(i), hi = min(lo + 1, list.count - 1)
+            var want = list[lo] + (list[hi] - list[lo]) * (i - Float(lo))
+            want = from + (want - from) * ease(0, 0.55, gone)
+            want += (last - want) * ease(route.length - 0.75, route.length - 0.05, gone)
+            yaw += (want - yaw) * min(1, dt * 9)
+            g.pose.ground = route.at(gone) + BodyPose.right(yaw) * m.pose.pelvis.x * k
+            g.pose.yaw = yaw
+            g.pose.hip = m.pose.pelvis.y * k + (stand - m.edge("walk_start", end: false)!.pelvis.y * k) * (1 - ease(0, 0.5, clock))
+            g.pose.lean *= max(0, 1 - dt * 5)
+            plant(s, dt, ground: g.pose.ground, yaw: yaw)
+            // 边走边看路，快到了看椅子，偶尔瞟一眼旁边的人
+            let near = route.length - gone < 1.3, glance = clock > 1.0 && clock < 2.0 && s != 1
+            c.lookTarget = near ? Self.seat(s, 0, 0.8, 0.9) : glance ? head((s + 1) % 4) : g.pose.ground + BodyPose.forward(yaw) * 2.4 + [0, 1.25, 0]
+            return !(part == 2 && m.time > m.length * 0.80)
+        }
+    }
+
+    /// 手搭上椅背，身子往后带一下，把椅子拉开。
+    private func drawChair(_ s: Int) -> (Float) -> Bool {
+        let g = guests[s], c = scene.characters[s], far = pull, goal = entry(s)
+        let start = g.pose.ground, yaw0 = g.pose.yaw
+        // 面朝椅子侧边，靠椅背那边的手去拉
+        let hand = Self.sideOf[s] > 0 ? 0 : 1, e = c.effectors[hand], x = Self.sideOf[s] * 0.19
+        c.lookTarget = Self.seat(s, 0, stool ? 0.45 : 1.0, 1.1)
+        var t: Float = 0, grabbed = false
+        let long: Float = stool ? 0.75 : 1.35
+        return { [unowned self] dt in
+            t += dt
+            let k = ease(0.42, long - 0.28, t)
+            if !grabbed { grabbed = true; c.setGrip(hand, 0.26); scene.animator.stop(e) }
+            let back = stool ? Self.seat(s, x * 0.8, 0.50, 0.86 + far * k) : Self.seat(s, x, 1.12, 1.17 + far * k)
+            if t < long - 0.18 { e.position += (back - e.position) * min(1, dt * (t < 0.42 ? 9 : 16)) } else if t - dt < long - 0.18 { c.setGrip(hand, 0); c.letGo(hand) }
+            moveSeat(s, far * k)
+            if t > 0.44, t - dt <= 0.44 { SoundEngine.shared.play(.chair, volume: 0.24) }
+            // 重心跟着往椅背那边让半步
+            let w = ease(0, long, t), sway = Self.seat(s, 0, 0, 1) * 0.07 * sin(.pi * k)
+            g.pose.ground = simd_mix(start, goal.at + aside(s), SIMD3(repeating: w)) + sway
+            g.pose.yaw = turned(yaw0, goal.yaw, w)
+            g.pose.lean = (stool ? 0.42 : 0.16) * ease(0.05, 0.4, t) * (1 - ease(long - 0.4, long, t))
+            plant(s, dt, ground: g.pose.ground, yaw: g.pose.yaw)
+            return t < long
+        }
+    }
+
+    /// 侧身迈到椅子前面，转身坐下。
+    private func stepIn(_ s: Int) -> (Float) -> Bool {
+        let g = guests[s], c = scene.characters[s], m = c.performer!, k = c.motionScale, goal = entry(s)
+        let gap = g.pose.ground - goal.at, off = turned(goal.yaw, g.pose.yaw, 1) - goal.yaw, hip0 = g.pose.hip
+        let p0 = m.edge(goal.clip, end: false)!.pelvis, p1 = m.edge(goal.clip, end: true)!.pelvis
+        let front = Self.seat(s, 0, 0, -1) * (stool || m.woman ? 0.06 : 0.24)                 // 绕开扶手
+        m.play(goal.clip, rate: Self.tempo[s] * 1.12, fade: 0.30)
+        c.lookTarget = Self.seat(s, 0, 0.75, 0.5)
+        return { [unowned self] dt in
+            let x = m.time / m.length, d = (m.pose.pelvis - p0) * k
+            g.pose.ground = goal.at + simd_quatf(angle: goal.yaw, axis: [0, 1, 0]).act([d.x, 0, d.z]) + gap * (1 - ease(0, 0.4, x)) + front * ease(0.10, 0.36, x) * (1 - ease(0.52, 0.74, x))
+            g.pose.yaw = goal.yaw + m.pose.yaw + off * (1 - ease(0, 0.4, x))
+            g.pose.hip = m.pose.pelvis.y * k + (hip0 - p0.y * k) * (1 - ease(0, 0.3, x)) + (0.55 - p1.y * k) * ease(0.45, 0.85, x)
+            g.pose.lean *= max(0, 1 - dt * 6)
+            plant(s, dt, ground: g.pose.ground, yaw: g.pose.yaw)
+            if x > 0.62 { c.lookTarget = Self.seat(s, 0, 0.8, 0) }
+            return x < 0.93
+        }
+    }
+
+    /// 坐稳了，双手扶着椅子往前蹭两下，手搭上桌沿。
+    private func shuffleIn(_ s: Int) -> (Float) -> Bool {
+        let g = guests[s], c = scene.characters[s], far = pull, from = g.pose.ground, to = Self.seat(s, 0, 0, 0.80), yaw0 = g.pose.yaw, yaw = Float(s) * .pi / 2, hip = g.pose.hip
+        c.performer?.settle(.table, fade: 0.8)
+        c.lookTarget = nil
+        var t: Float = 0
+        return { [unowned self] dt in
+            t += dt
+            let k = 0.55 * ease(0.05, 0.45, t) + 0.45 * ease(0.62, 1.0, t)
+            g.pose.ground = simd_mix(from, to, SIMD3(repeating: k))
+            g.pose.yaw = turned(yaw0, yaw, ease(0, 0.6, t))
+            g.pose.hip = hip + (0.55 - hip) * ease(0, 0.5, t)
+            moveSeat(s, far * (1 - k))
+            let push = sin(.pi * min(1, max(0, (t - 0.05) / 0.42))) + sin(.pi * min(1, max(0, (t - 0.62) / 0.40)))
+            g.pose.lean = 0.12 * push
+            for x: Float in [0.08, 0.64] where t > x && t - dt <= x { SoundEngine.shared.play(.chair, volume: 0.13) }
+            plant(s, dt, ground: g.pose.ground, yaw: g.pose.yaw)
+            return t < 1.15
+        }
+    }
+
     private func walk(_ s: Int, _ path: [SIMD3<Float>]) -> (Float) -> Bool {
         let g = guests[s], c = scene.characters[s]
         var w = Walk(route: Route(path), from: g.pose.yaw, to: Float(s) * .pi / 2, feet: g.pose.ankle.map { SIMD3<Float>($0.x, 0, $0.z) }, feetYaw: g.pose.footYaw, style: Stride.all[s], build: c.build)
@@ -662,6 +869,8 @@ final class Lounge {
             g.drive = nil; g.stages = []; g.held = nil; g.track = Pair(nil, nil)
             for i in 0..<2 { c.setGrip(i, 0); c.setRaise(i, 0); c.setSip(i, 0); c.setAim(nil, side: i) }
             c.setNod(0)
+            c.performer?.settle(.table, fade: 0.3)
+            for i in 0..<2 { c.letGo(i) }
             c.setFree(nil)
             if !settled[s] { for i in 0..<2 { scene.animator.stop(c.effectors[i]); c.effectors[i].position = c.restPoint(i) } }
             c.lookTarget = nil
@@ -681,16 +890,37 @@ final class Lounge {
     /// 主页平时的机位：四个人在画面左边，右边留给界面。
     static let wide = (eye: SIMD3<Float>(4.66, 1.46, 1.95), at: SIMD3<Float>(4.40, 0.93, -1.2), fov: Float(48))
     /// 单独看某个人。
-    static func portrait(_ s: Int) -> (eye: SIMD3<Float>, at: SIMD3<Float>, fov: Float) {
-        let p = perches[s], f = BodyPose.forward(p.yaw), r = BodyPose.right(p.yaw), eyes = p.ground + SIMD3<Float>(0, p.hip + 0.58, 0)
-        let e = eyes + f * 1.35 + r * (s == 3 ? 0.35 : -0.35) + SIMD3<Float>(0, 0.10, 0)
+    static func portrait(_ s: Int, close: Bool = false, height: Float? = nil) -> (eye: SIMD3<Float>, at: SIMD3<Float>, fov: Float) {
+        let p = perches[s], f = BodyPose.forward(p.yaw), r = BodyPose.right(p.yaw), eyes = SIMD3<Float>(p.ground.x, height ?? p.hip + 0.58, p.ground.z)
+        let k: Float = close ? 0.62 : 1
+        let e = eyes + f * 1.35 * k + r * (s == 3 ? 0.35 : -0.35) * (close ? 0.25 : 1) + SIMD3<Float>(0, close ? 0.06 : 0.10, 0)
         let view = simd_normalize(eyes - e), right = simd_normalize(simd_cross(view, [0, 1, 0]))
-        return (e, eyes + right * 0.42 - SIMD3<Float>(0, 0.10, 0), 40)
+        return (e, eyes + right * 0.42 * (close ? 0.60 : 1) - SIMD3<Float>(0, close ? 0.0 : 0.10, 0), 40)
     }
     /// 还没点“开始”：四个人在正中间，画面上什么都没有。
     static let front = (eye: SIMD3<Float>(3.62, 1.40, 2.20), at: SIMD3<Float>(3.42, 1.10, -1.2), fov: Float(47))
     var focus: Int? { didSet { scene.signs[0]?.isEnabled = focus == 0 } }          // nil = 看全景；自己的名字只在个人主页亮出来
     var attract = false
+    /// 换装时：镜头凑近脸，人看着镜头。
+    var near = false
+    var facing: Int? { didSet {
+        guard let s = facing, s != oldValue, s < guests.count, !leaving, !over else { return }
+        let g = guests[s]                                  // 手放下来，别挡着脸
+        if g.held?.entity === g.cup { g.held = nil; g.cup.position = g.perch.cup; g.cup.orientation = simd_quatf(angle: 0, axis: [0, 1, 0]) }
+        for i in 0..<2 where g.held == nil { rest(s, i, 0.4) }
+    } }
+    /// 这个座位换了个人：手放回腿上，脚按新的身高摆。
+    func replaced(_ s: Int) {
+        guard s < guests.count, !leaving, !over else { return }
+        let g = guests[s], c = scene.characters[s]
+        if g.held != nil { g.held = nil; g.cup.position = g.perch.cup; g.cup.orientation = simd_quatf(angle: 0, axis: [0, 1, 0]) }
+        g.pose = sitting(s, g.perch); g.feet = g.pose.ankle
+        c.setFirstPerson(false); c.setFree(g.pose)
+        g.track[0] = nil; g.track[1] = nil
+        c.performer?.settle(.chair, fade: 0.01)
+        g.steps = Pair(FootLock(), FootLock())
+        for i in 0..<2 { c.effectors[i].position = lap(s, i); c.letGo(i) }
+    }
     /// 开场幕布拉开时，镜头从远处慢慢推进来。
     func pushIn() { eye = [2.35, 1.95, 2.35]; at = [3.0, 0.95, -1.0]; eyeV = .zero; atV = .zero; scene.camera.camera.fieldOfViewInDegrees = scene.fitted(60); slowly = 3.2 }
     private var slowly: Float = 0
@@ -704,7 +934,7 @@ final class Lounge {
     func cut() { let g = shot(); eye = g.eye; at = g.at; eyeV = .zero; atV = .zero; scene.camera.camera.fieldOfViewInDegrees = scene.fitted(g.fov) }
     private func shot() -> (eye: SIMD3<Float>, at: SIMD3<Float>, fov: Float) {
         guard leaving else {
-            if let f = focus { return Self.portrait(f) }
+            if let f = focus { return Self.portrait(f, close: near, height: near ? scene.characters[f].mouthPoint.y + 0.085 : nil) }
             var w = attract ? Self.front : Self.wide
             if let b = scene.view?.bounds.size, b.width < b.height * 1.7 { w.fov += 6 }         // iPad、折叠屏：两边的人别被裁掉
             return w
@@ -782,7 +1012,7 @@ final class Lounge {
         d.positions = .init(p); d.normals = .init(n); d.primitives = .triangles(idx)
         return try? .generate(from: [d])
     }
-    private static func makeCup() -> Entity {
+    static func makeCup() -> Entity {
         let e = Entity()
         guard let body = lathe([[0, 0.004], [0.0105, 0.004], [0.0115, 0], [0.0135, 0.001], [0.0140, 0.005], [0.0170, 0.018], [0.0205, 0.034], [0.0232, 0.046], [0.0222, 0.0465], [0.0192, 0.034], [0.0155, 0.018], [0.0110, 0.0075], [0, 0.0065]]),
               let ring = lathe([[0.02125, 0.0372], [0.02180, 0.0396]]) else { return e }

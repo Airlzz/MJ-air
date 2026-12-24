@@ -17,7 +17,7 @@ extension TableScene {
         discardPlacement = [:]; horses = []; horseHits = []; selected = nil; raised = []
         buildWall(tiles: wallTiles, dealer: dealer, dice: values)
         let mode = cameraMode
-        animator.launch(camera, to: Self.debugCamera?.0 ?? Self.look(from: [0, top + 0.72, 0.60], at: [0, top, 0.02]), duration: 0.9, ease: .easeInOut)
+        if mode != .free { animator.launch(camera, to: Self.debugCamera?.0 ?? Self.look(from: [0, top + 0.72, 0.60], at: [0, top, 0.02]), duration: 0.9, ease: .easeInOut) }
         for (i, d) in dice.enumerated() {                               // 骰子先放到庄家手边
             animator.launch(d, to: Transform(rotation: d.orientation, translation: world(dealer, diceHome(i), Self.upright).translation), duration: 0.5, arc: 0.03)
         }
@@ -51,6 +51,7 @@ extension TableScene {
         let phases = (0..<8).map { _ in Float.random(in: 0...(2 * .pi)) }
         let speeds = (0..<8).map { k in Float.random(in: 4.6...6.4) * (k % 2 == 0 ? 1 : -1) }
         var hands = [SIMD2<Float>](repeating: .zero, count: 8)
+        var turns = [Float](repeating: 0, count: 8), nextLook = [Double](repeating: 0, count: 4)
         let minimum = 5.2, longest = 14.0
         await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
             var done = false
@@ -63,9 +64,12 @@ extension TableScene {
                 for s in 0..<min(4, self.characters.count) {
                     let c = self.characters[s], q = Self.seatRotation(s)
                     for side in 0..<2 {
-                        let k = s * 2 + side, a = phases[k] + speeds[k] * t
+                        // 忽快忽慢、圈有大有小，有时停一下拢拢外圈的牌
+                        let k = s * 2 + side, f = Float(k), slow = sin(t * 0.83 + f * 2.1) + 0.6 * sin(t * 1.71 + f)
+                        turns[k] += speeds[k] * (1 + 0.30 * slow) * dt
+                        let a = phases[k] + turns[k], big = 1 + 0.32 * sin(t * 1.27 + f * 1.7), out = max(0, sin(t * 0.61 + f * 1.3) - 0.72) * 3.4
                         let reach = 0.20 + 0.055 * sin(t * 0.9 + Float(k))                       // 时远时近，牌才搓得匀
-                        var local = SIMD3<Float>((side == 0 ? -0.125 : 0.125) + cos(a) * 0.082, 0, reach + sin(a) * 0.066)
+                        var local = SIMD3<Float>((side == 0 ? -0.125 : 0.125) * (1 + 0.55 * out) + cos(a) * 0.082 * big, 0, reach + sin(a) * 0.066 * big + 0.05 * out)
                         if s == self.humanSeat, let touch = self.washTouch, now - self.washTouchAt < 0.35 {
                             let main = touch.x < -0.02 ? 0 : 1                                   // 手指在哪边就用哪只手，另一只跟着搓
                             if side == main { local = touch } else { local = [-touch.x * 0.8 + (side == 0 ? -0.05 : 0.05), 0, touch.z + 0.05] }
@@ -78,7 +82,15 @@ extension TableScene {
                         hv[k] = (hands[k] - old) / dt
                         c.effectors[side].position = [hands[k].x, top + Dim.tileD + 0.016 + 0.004 * sin(a * 2), hands[k].y]
                     }
-                    c.lookTarget = [sin(t * 0.8 + Float(s)) * 0.1, top, cos(t * 0.7) * 0.1]
+                    if now > nextLook[s] {                                                       // 多半看着手里，时不时抬头跟人搭句话
+                        nextLook[s] = now + .random(in: 0.9...2.2)
+                        let other = (0..<4).filter { $0 != s }.randomElement()!
+                        if Float.random(in: 0...1) < 0.34 {
+                            c.lookTarget = self.characters[other].mouthPoint + [0, 0.05, 0]
+                            if s != self.humanSeat, Bool.random() { c.talk(.random(in: 0.7...1.6)); c.setMood(.random(in: 0.3...1), seconds: 1.6) }
+                        } else { let w = q.act([.random(in: -0.15...0.15), 0, .random(in: 0.05...0.28)]); c.lookTarget = [w.x, top, w.z] }
+                        c.setPosture(.random(in: -0.03...0.07), seconds: 1.8)
+                    }
                 }
                 noise += self.stir(&chips, hands, hv, dt) * dt
                 while noise > 0.055 {                                                             // 动得越厉害，哗啦声越密
@@ -96,7 +108,7 @@ extension TableScene {
         // 3. 码牌
         await buildWallsByHand(&chips)
         for s in 0..<characters.count { relax(s, side: 0); relax(s, side: 1, delay: 0.08) }
-        applyCamera(mode)
+        if cameraMode != .free { applyCamera(cameraMode) }
         await animator.wait(0.35)
     }
 
@@ -274,84 +286,61 @@ extension TableScene {
         await animator.move(c.effectors[1], to: Transform(translation: hold), duration: 0.32, arc: 0.03, ease: .reach)
         c.lookTarget = [0, top, 0]
         let q = Self.seatRotation(dealer)
-        for k in 0..<Int.random(in: 4...7) {
-            let o = hold + q.act([Float.random(in: -0.014...0.014), k % 2 == 0 ? 0.022 : -0.016, Float.random(in: -0.012...0.012)])
-            for (i, d) in dice.enumerated() {
-                animator.launch(d, to: Transform(rotation: simd_quatf(angle: Float.random(in: 0...6), axis: simd_normalize([0.4, 1, Float(i) - 0.3])), translation: o - q.act([Float(i) * 0.014 - 0.007, 0.014, 0])), duration: 0.085)
+        // 手腕带着摇：五六下，有轻有重，骰子在手心里自己打转
+        watch([0, top, 0], except: dealer)
+        let t0 = animator.time, long = Double.random(in: 0.85...1.25), beat = Float.random(in: 5.0...6.2)
+        var tick = 0
+        let axes = [simd_normalize(SIMD3<Float>(0.4, 1, -0.3)), simd_normalize(SIMD3<Float>(-0.7, 0.3, 0.8))], start = dice.map(\.orientation)
+        func palm(_ o: SIMD3<Float>, _ i: Int) -> SIMD3<Float> { o - q.act([Float(i) * 0.015 - 0.0075, 0.014, 0]) }
+        await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+            var done = false
+            animator.every { [weak self] now in
+                guard let self, !done else { return false }
+                let t = Float(now - t0), a = t * beat * 2 * .pi, w = ease(0, 0.18, t) * (0.72 + 0.28 * sin(t * 4.1))
+                // 上下为主，带一点画圈
+                let o = hold + q.act([sin(a * 0.5) * 0.010, -cos(a) * 0.020 + 0.020, sin(a + 0.8) * 0.009]) * w
+                c.effectors[1].position = o
+                for (i, d) in self.dice.enumerated() {
+                    let r = Float(i) * 1.9
+                    d.position = palm(o, i) + [sin(a * 1.3 + r) * 0.004, abs(sin(a + r)) * 0.005, cos(a * 1.1 + r) * 0.004]
+                    d.orientation = simd_quatf(angle: a * (i == 0 ? 1.7 : -1.4), axis: axes[i]) * start[i]
+                }
+                if Int(a / (2 * .pi)) > tick { tick += 1; SoundEngine.shared.play(.clack, seat: dealer, volume: .random(in: 0.14...0.26)) }
+                if t >= Float(long) { done = true; cont.resume(); return false }
+                return true
             }
-            if k % 2 == 0 { SoundEngine.shared.play(.clack, seat: dealer, volume: 0.22) }
-            await animator.move(c.effectors[1], to: Transform(translation: o), duration: 0.085)
         }
-        // 抛
-        if Self.debugCamera == nil { animator.launch(camera, to: Self.look(from: [0.03, top + 0.42, 0.40], at: [0, top, -0.02]), duration: 0.8, ease: .easeInOut) }
+        // 先往回收一点，再甩出去
+        if Self.debugCamera == nil, mode != .free { animator.launch(camera, to: Self.look(from: [0.03, top + 0.42, 0.40], at: [0, top, -0.02]), duration: 0.8, ease: .easeInOut) }
         let aim = flick.map { SIMD3<Float>(max(-0.14, min(0.14, $0.x * 0.14)), 0, -max(0.02, min(0.16, $0.y * 0.16)) + 0.04) } ?? [Float.random(in: -0.07...0.07), 0, Float.random(in: -0.09...0.04)]
-        let out = hold + q.act([-0.05, 0.02, -0.10])
-        for (i, d) in dice.enumerated() { animator.launch(d, to: Transform(rotation: d.orientation, translation: out + q.act([Float(i) * 0.016 - 0.008, 0, 0])), duration: 0.16, ease: .hit) }
-        await animator.move(c.effectors[1], to: Transform(translation: out), duration: 0.16, ease: .hit)
+        let back = hold + q.act([0.03, 0.045, 0.055]), out = hold + q.act([-0.05, 0.035, -0.11])
+        for (i, d) in dice.enumerated() { animator.launch(d, to: Transform(rotation: d.orientation, translation: palm(back, i)), duration: 0.20, ease: .easeInOut) }
+        c.setPosture(0.06, seconds: 0.8)
+        await animator.move(c.effectors[1], to: Transform(translation: back), duration: 0.20, ease: .easeInOut)
+        for (i, d) in dice.enumerated() { animator.launch(d, to: Transform(rotation: d.orientation, translation: palm(out, i)), duration: 0.15, ease: .hit) }
+        await animator.move(c.effectors[1], to: Transform(translation: out), duration: 0.15, ease: .hit)
         c.setGrip(1, 0); c.setRoll(1, 0.1)
-        animator.launch(c.effectors[1], to: Transform(translation: out + q.act([-0.01, 0.012, -0.05])), duration: 0.22, ease: .easeOut)
-        await tumble(values, from: out, toward: q.act(aim), dir: q.act([0, 0, -1]))
-        relax(dealer)
+        // 手顺着甩出去的劲再送一段，才收回来
+        animator.launch(c.effectors[1], to: Transform(translation: out + q.act([-0.03, 0.02, -0.075])), duration: 0.28, ease: .easeOut)
+        Task { [weak self] in await self?.animator.wait(0.42); self?.relax(dealer) }
+        let goal = q.act(aim), flight: Float = 0.34, spots = dice.map(\.position)
+        let v = spots.enumerated().map { i, p -> SIMD3<Float> in
+            let to = SIMD3(goal.x, 0, goal.z) * 0.55 + q.act([Float(i) * 0.05 - 0.025, 0, 0.05]) - SIMD3(p.x, 0, p.z)
+            return to / flight * Float.random(in: 0.92...1.08) + [0, 9.8 * flight / 2 - (p.y - top) / flight + .random(in: 0...0.15), 0]
+        }
+        let forward = q.act([0, 0, -1]), roll = simd_cross([0, 1, 0], forward)
+        let r = DiceRoll(from: dice.map { .init(p: $0.position, q: $0.orientation) }, velocity: v,
+                         spin: (0..<2).map { _ in roll * Float.random(in: 24...40) + [.random(in: -14...14), .random(in: -14...14), .random(in: -14...14)] }, floor: top, wall: .box(0.235), show: values)
+        await play(r, speed: 0.82)
+        react(to: values, dealer: dealer)
         await animator.wait(1.0)
         for x in characters { x.lookTarget = nil }
-        applyCamera(mode)
+        if cameraMode != .free { applyCamera(cameraMode) }
         // 点完数，骰子推到一边，不占河
         for (i, d) in dice.enumerated() {
             animator.launch(d, to: Transform(rotation: d.orientation, translation: [Float(i) * 0.024 - 0.012, top + 0.008, Float(i) * 0.012 - 0.006]), duration: 0.5, ease: .easeInOut, delay: 0.3)
         }
         await animator.wait(0.6)
-    }
-
-    private func tumble(_ values: [Int], from: SIMD3<Float>, toward: SIMD3<Float>, dir: SIMD3<Float>) async {
-        let top = Dim.tableY + 0.008, t0 = animator.time
-        // 每颗：飞行段 + 逐次变矮的弹跳 + 滚停
-        struct Path { var hop: [(t: Float, h: Float)]; var end: SIMD3<Float>; var axis: SIMD3<Float>; var turns: Float; var last: simd_quatf; var hit = 0 }
-        let sideV = simd_normalize(simd_cross(dir, [0, 1, 0]))
-        var paths = values.enumerated().map { i, v -> Path in
-            let k = Float.random(in: 0.88...1.15)
-            let hops: [(t: Float, h: Float)] = [(0.27 * k, 0), (0.23 * k, 0.050 * k), (0.17 * k, 0.024 * k), (0.11, 0.009), (0.07, 0.003), (0.22, 0)]
-            let spread = sideV * (Float(i) - 0.5) * Float.random(in: 0.035...0.085) + dir * Float.random(in: -0.02...0.03)
-            var end = SIMD3(toward.x, 0, toward.z) + spread
-            end = simd_clamp(end, [-0.2, 0, -0.2], [0.2, 0, 0.2]); end.y = top
-            return Path(hop: hops, end: end, axis: simd_normalize(sideV + SIMD3(Float.random(in: -0.5...0.5), Float.random(in: -0.4...0.4), Float.random(in: -0.5...0.5))),
-                        turns: Float.random(in: 13...19), last: TileFactory.dieRotation(showing: v, yaw: Float.random(in: 0...6.28)))
-        }
-        await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
-            var done = false
-            animator.every { [weak self] now in
-                guard let self, !done else { return false }
-                let t = Float(now - t0)
-                var alive = false
-                for i in paths.indices {
-                    let P = paths[i], total = P.hop.reduce(0) { $0 + $1.t }
-                    let u = min(1, t / total)
-                    if u < 1 { alive = true }
-                    let run = 1 - pow(1 - u, 1.9)                         // 水平速度逐渐慢下来
-                    var pos = simd_mix(from, P.end, SIMD3(repeating: run))
-                    var a: Float = 0, seg = 0
-                    while seg < P.hop.count - 1, t > a + P.hop[seg].t { a += P.hop[seg].t; seg += 1 }
-                    let w = min(1, max(0, (t - a) / P.hop[seg].t))
-                    pos.y = seg == 0 ? from.y + (top - from.y) * w * w + 0.018 * 4 * w * (1 - w) : top + P.hop[seg].h * 4 * w * (1 - w)
-                    if seg > paths[i].hit {
-                        paths[i].hit = seg
-                        if seg <= 4 { SoundEngine.shared.play(.clack, seat: i, volume: 0.75 / Float(seg)) }
-                    }
-                    self.dice[i].position = pos
-                    let spin = simd_quatf(angle: -(1 - run) * P.turns, axis: P.axis) * P.last
-                    self.dice[i].orientation = u >= 1 ? P.last : spin
-                }
-                if !alive { done = true; cont.resume(); return false }
-                return true
-            }
-        }
-        // 两颗挨太近就碰开
-        let d = dice[0].position - dice[1].position
-        if simd_length(d) < 0.018 {
-            let n = simd_length(d) > 1e-4 ? simd_normalize(d) : SIMD3<Float>(1, 0, 0)
-            animator.launch(dice[0], to: Transform(rotation: dice[0].orientation, translation: dice[0].position + n * 0.010), duration: 0.1)
-            animator.launch(dice[1], to: Transform(rotation: dice[1].orientation, translation: dice[1].position - n * 0.010), duration: 0.1)
-            SoundEngine.shared.play(.clack, seat: 0, volume: 0.25)
-        }
     }
 
     // MARK: 手指 → 桌面

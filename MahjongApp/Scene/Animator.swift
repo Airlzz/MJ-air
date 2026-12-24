@@ -24,11 +24,13 @@ final class Animator {
     private var tweens: [ObjectIdentifier: Tween] = [:]
     private var custom: [UUID: (TimeInterval) -> Bool] = [:]
     private(set) var time: TimeInterval = 0
+    /// 调试 MJ_SLOW=0.5：慢放录像，再加速回来，机器忙的时候也能录到不丢帧的画面。
+    private static let slow = ProcessInfo.processInfo.environment["MJ_SLOW"].flatMap(Double.init) ?? 1
     /// 全局速度（托管/快进时调高）。
     var speed: Double = 1
 
     func update(_ dt: TimeInterval) {
-        time += min(dt, 0.12) * speed          // 从后台回来那一帧间隔很长，别让动画跳过去
+        time += min(dt, 0.12) * speed * Self.slow          // 从后台回来那一帧间隔很长，别让动画跳过去
         var finished: [ObjectIdentifier] = []
         for (key, tw) in tweens {
             let raw = tw.duration <= 0 ? 1 : (time - tw.start) / tw.duration

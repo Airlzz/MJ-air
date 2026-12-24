@@ -3,6 +3,7 @@ import MahjongCore
 
 /// 玩法大厅：每种玩法一张牌；没做好的扣着。
 struct PlayPanel: View {
+    var start: VariantID?
     var onStart: (RuleSet) -> Void
     var onClose: () -> Void
     @State private var picked: RuleSet?
@@ -22,7 +23,7 @@ struct PlayPanel: View {
     }
 
     var body: some View {
-        Sheet(title: picked?.variant.short ?? "全部玩法", back: picked != nil, onClose: { if picked == nil { onClose() } else { picked = nil } }) {
+        Sheet(title: picked?.variant.short ?? "全部玩法", back: picked != nil && start == nil, onClose: { if picked == nil || start != nil { onClose() } else { picked = nil } }) {
             if let r = picked {
                 OptionsView(rules: r) { RuleOptions.save($0); onStart($0) }
                     .transition(.move(edge: .trailing).combined(with: .opacity))
@@ -40,7 +41,7 @@ struct PlayPanel: View {
                 .padding(.horizontal, 22)
             }
         }
-        .animation(.easeOut(duration: 0.22), value: picked)
+        .onAppear { if let v = start { picked = RuleOptions.apply(to: .preset(v)) } }
     }
 
     private func card(_ r: RuleSet) -> some View {
@@ -58,57 +59,73 @@ struct PlayPanel: View {
 /// 每种玩法记住上次的开局设置。
 enum RuleOptions {
     static func apply(to base: RuleSet) -> RuleSet {
+        let d = UserDefaults.standard, k = "rules.\(base.variant.rawValue)"
+        if let x = d.data(forKey: k), let r = try? JSONDecoder().decode(RuleSet.self, from: x), r.variant == base.variant { return .sanitized(r) }
         var r = base
-        let d = UserDefaults.standard, k = "rule.\(base.variant.rawValue)."
-        if base.supportsHorses, let n = d.object(forKey: k + "horses") as? Int {
-            r.horseAllHit = n == 1
-            r.horseCount = n
-        }
-        if let b = d.object(forKey: k + "base") as? Int { r.baseScore = b }
+        r.rounds = 8
         return r
     }
-    static func save(_ r: RuleSet) {
-        let d = UserDefaults.standard, k = "rule.\(r.variant.rawValue)."
-        if r.supportsHorses { d.set(r.horseAllHit ? 1 : r.horseCount, forKey: k + "horses") }
-        d.set(r.baseScore, forKey: k + "base")
-    }
+    static func save(_ r: RuleSet) { UserDefaults.standard.set(try? JSONEncoder().encode(RuleSet.sanitized(r)), forKey: "rules.\(r.variant.rawValue)") }
 }
 
+/// 牌局参数。能调的都摆出来，不适用这种玩法的不显示。
 struct OptionsView: View {
     @State var rules: RuleSet
+    var online = false
+    var action = "开局"
     @AppStorage("handWash") private var handWash = false
     var onStart: (RuleSet) -> Void
 
-    private var horses: Binding<Int> {
-        Binding(get: { rules.horseAllHit ? 1 : rules.horseCount }, set: { rules.horseAllHit = $0 == 1; rules.horseCount = $0 })
-    }
+    private var horses: Binding<Int> { Binding(get: { rules.horseAllHit ? 1 : rules.horseCount }, set: { rules.horseAllHit = $0 == 1; rules.horseCount = $0 }) }
+    private var rounds: Binding<Int> { Binding(get: { rules.totalRounds }, set: { rules.rounds = $0 }) }
+    private var seconds: Binding<Int> { Binding(get: { rules.turnTime }, set: { rules.turnSeconds = $0 }) }
     private var bases: [Int] { let b = RuleSet.preset(rules.variant).baseScore; return [b, b * 2, b * 5, b * 10] }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("\(rules.region) · \(rules.summary)").font(.system(size: 14, weight: .medium)).foregroundStyle(Flat.sub).lineLimit(2)
-            ScrollView(.vertical, showsIndicators: false) { VStack(alignment: .leading, spacing: 12) {
-                if rules.supportsHorses {
-                    row(rules.scoring == .changsha ? "扎鸟" : "抓马", horseHelp) { Choice(options: rules.scoring == .changsha ? [(0, "不扎"), (2, "2"), (4, "4"), (6, "6")] : [(0, "不抓"), (2, "2"), (4, "4"), (6, "6"), (8, "8"), (1, "一码全中")], pick: horses) }
-                    Rectangle().fill(Flat.line).frame(height: 1)
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 12) {
+                    group("场次") {
+                        row("局数", "打满以后看总账，快结束时可以商量加局") { Choice(options: RuleSet.roundChoices.map { ($0, $0 == 0 ? "不限" : "\($0)") }, pick: rounds) }
+                        if online { row("出牌限时", "超时由电脑代打，连着两次就托管") { Choice(options: RuleSet.timeChoices.map { ($0, "\($0) 秒") }, pick: seconds) } }
+                        row("洗牌", handWash ? "木桌，四个人一起搓牌，骰子用手抛" : "自动麻将机洗好升上来") { Choice(options: [(false, "自动"), (true, "手搓")], pick: $handWash) }
+                    }
+                    group("算分") {
+                        if rules.scoring == .riichi { row("点数", "按日麻点数表算") { EmptyView() } } else { row("底分", "只记胜负，不能充值，也不能兑换") { Choice(options: bases.map { ($0, "\($0)") }, pick: $rules.baseScore) } }
+                        row("起始分", "每人开局时有多少分") { Choice(options: rules.startChoices.map { ($0, "\($0)") }, pick: $rules.startingScore) }
+                        if rules.supportsHorses { row(rules.scoring == .changsha ? "扎鸟" : "抓马", horseHelp) { Choice(options: rules.scoring == .changsha ? [(0, "不扎"), (2, "2"), (4, "4"), (6, "6")] : [(0, "不抓"), (2, "2"), (4, "4"), (6, "6"), (8, "8"), (1, "全中")], pick: horses) } }
+                        if rules.canCapFan { row("封顶", "番数再多也只算到这里") { Choice(options: rules.capChoices.map { ($0, "\($0) 番") }, pick: $rules.fanCap) } }
+                        if rules.canSetMinFan { row("起胡", "不够番数不能胡") { Choice(options: rules.minFanChoices.map { ($0, $0 == 0 ? "不限" : "\($0) 番") }, pick: $rules.minFan) } }
+                    }
+                    if rules.canToggleDiscardWin || rules.canToggleMultiple || rules.canToggleSevenPairs || rules.canToggleRobKong || rules.canToggleExchange {
+                        group("胡牌") {
+                            if rules.canToggleDiscardWin { row("点炮胡", rules.allowDiscardWin ? "别人打的牌也能胡" : "只能自摸") { flip($rules.allowDiscardWin, "点炮胡") } }
+                            if rules.canToggleMultiple, rules.allowDiscardWin { row("一炮多响", rules.multipleWinners ? "几家同时能胡就一起胡" : "只有离得最近的那家能胡") { flip($rules.multipleWinners, "一炮多响") } }
+                            if rules.canToggleRobKong { row("抢杠胡", "别人补杠的那张牌可以胡") { flip($rules.allowRobKong, "抢杠胡") } }
+                            if rules.canToggleSevenPairs { row("七对", "七个对子算胡") { flip($rules.sevenPairs, "七对") } }
+                            if rules.canToggleExchange { row("换三张", "开局每人换出去三张同花色的牌") { flip($rules.exchangeThree, "换三张") } }
+                        }
+                    }
                 }
-                row("洗牌", handWash ? "木桌，四个人一起搓牌、码牌，骰子用手抛" : "自动麻将机洗好升上来，按键掷骰") { Choice(options: [(false, "自动洗牌"), (true, "手搓洗牌")], pick: $handWash) }
-                Rectangle().fill(Flat.line).frame(height: 1)
-                if rules.scoring == .riichi { row("点数", "每人 25000 点，按日麻点数表算。只记胜负，不能充值，也不能兑换。") { EmptyView() } }
-                else { row("底分", "只记胜负，不能充值，也不能兑换。") { Choice(options: bases.map { ($0, "\($0)") }, pick: $rules.baseScore) } }
             }
-            .padding(16).background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Flat.card)) }
-            Button { onStart(rules) } label: {
-                Text("开局").font(.system(size: 20, weight: .black)).frame(maxWidth: .infinity, minHeight: 54)
+            HStack(spacing: 10) {
+                Button { var r = RuleSet.preset(rules.variant); r.rounds = 8; withAnimation { rules = r } } label: { Text("恢复默认").font(.system(size: 15, weight: .bold)).padding(.horizontal, 20).frame(minHeight: 52) }.buttonStyle(FlatButtonStyle(fill: Flat.card, radius: 26))
+                Button { onStart(.sanitized(rules)) } label: { Text(action).font(.system(size: 20, weight: .black)).frame(maxWidth: .infinity, minHeight: 52) }.buttonStyle(FlatButtonStyle(fill: Flat.green, fg: .white, radius: 26))
             }
-            .buttonStyle(FlatButtonStyle(fill: PlayPanel.color(rules.variant), fg: .white, radius: 27))
         }
-        .padding(.horizontal, 24).padding(.bottom, 18)
+        .padding(.horizontal, 24).padding(.bottom, 16)
     }
+    private func group<C: View>(_ t: String, @ViewBuilder _ c: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(t).font(.system(size: 14, weight: .heavy)).foregroundStyle(Flat.sub).padding(.leading, 4)
+            VStack(alignment: .leading, spacing: 13, content: c).padding(16).background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Flat.card))
+        }
+    }
+    private func flip(_ on: Binding<Bool>, _ name: String) -> some View { Toggle(name, isOn: on).labelsHidden().tint(Flat.green) }
     private func row<C: View>(_ t: String, _ sub: String, @ViewBuilder _ c: () -> C) -> some View {
         HStack(spacing: 16) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(t).font(.system(size: 17, weight: .heavy))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(t).font(.system(size: 16, weight: .heavy))
                 Text(sub).font(.system(size: 12)).foregroundStyle(Flat.sub).fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -116,11 +133,10 @@ struct OptionsView: View {
         }
     }
     private var horseHelp: String {
-        if rules.horseAllHit { return "胡牌后抓 1 张，几点就算中几马，字牌算 10。得分 ×（1 + 中马数）" }
-        if rules.horseCount == 0 { return "胡牌后直接结算。" }
-        if rules.scoring == .changsha { return "胡牌后翻 \(rules.horseCount) 张，从庄家数起，落在谁头上谁那份翻倍" }
-        return rules.scoring == .hongzhong ? "胡牌后抓 \(rules.horseCount) 张，1、5、9 和红中算中。得分 ×（1 + 中马数）"
-                                           : "胡牌后抓 \(rules.horseCount) 张，从庄家数起数到赢家算中。得分 ×（1 + 中马数）"
+        if rules.horseAllHit { return "只抓 1 张，几点就算中几马，字牌算 10" }
+        if rules.horseCount == 0 { return "胡牌后直接结算" }
+        if rules.scoring == .changsha { return "翻 \(rules.horseCount) 张，落在谁头上谁那份翻倍" }
+        return (rules.scoring == .hongzhong ? "抓 \(rules.horseCount) 张，1、5、9 和红中算中" : "抓 \(rules.horseCount) 张，从庄家数到赢家算中") + "，得分 ×（1 + 中马数）"
     }
 }
 

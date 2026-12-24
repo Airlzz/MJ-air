@@ -4,6 +4,7 @@ import MahjongCore
 /// 个人主页：左边是你自己坐在桌前，昵称做成墙上的大字；右边是战绩。
 struct ProfileView: View {
     var onName: (String) -> Void
+    var onDress: () -> Void
     var onClose: () -> Void
     @AppStorage("nickname") private var nickname = "我"
     @State private var draft = ""
@@ -27,7 +28,12 @@ struct ProfileView: View {
                 .buttonStyle(FlatButtonStyle(fill: Flat.ink, fg: .white, radius: 23)).accessibilityLabel("返回主页")
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).padding(.top, 16)
 
-            name.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading).padding(.bottom, 8)
+            HStack(spacing: 10) {
+                name
+                Button(action: onDress) { Label("换形象", systemImage: "theatermasks.fill").font(.system(size: 15, weight: .heavy)).padding(.horizontal, 18).frame(height: 58) }
+                    .buttonStyle(FlatButtonStyle(fill: Flat.ink.opacity(0.82), fg: .white, radius: 20))
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading).padding(.bottom, 8)
         }
         .alert("改昵称", isPresented: $editing) {
             TextField("最多 8 个字", text: $draft)

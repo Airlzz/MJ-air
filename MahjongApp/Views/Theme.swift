@@ -234,14 +234,25 @@ struct Choice<T: Hashable>: View {
     }
 }
 
-/// 自己的头像（从游戏里的模型拍的）。
+/// 人物头像（Tools/convert_people.py 拍的半身照）。
+struct PersonaFace: View {
+    let persona: Persona
+    private static var cache: [String: UIImage] = [:]
+    static func image(_ p: Persona) -> UIImage {
+        if let i = cache[p.id] { return i }
+        let i = Persona.url(p.file + "_thumb", "png").flatMap { UIImage(contentsOfFile: $0.path) } ?? UIImage()
+        cache[p.id] = i
+        return i
+    }
+    var body: some View { Image(uiImage: Self.image(persona)).resizable().scaledToFill().accessibilityHidden(true) }
+}
 struct Portrait: View {
     var size: CGFloat
-    private static let image = (Bundle.main.url(forResource: "face_me", withExtension: "jpg") ?? Bundle.main.url(forResource: "face_me", withExtension: "jpg", subdirectory: "UI")).flatMap { UIImage(contentsOfFile: $0.path) }
+    var seat = 0
     var body: some View {
         ZStack {
             Flat.blue
-            if let i = Self.image { Image(uiImage: i).resizable().scaledToFill() }
+            PersonaFace(persona: Cast.look(seat).persona).scaleEffect(1.45, anchor: .init(x: 0.5, y: 0.30))
         }
         .frame(width: size, height: size)
         .clipShape(Circle())

@@ -11,8 +11,10 @@ public struct RoomSeat: Codable, Sendable, Hashable {
     public var auto: Bool
     public var voice: String
     public var empty: Bool
-    public init(name: String, isBot: Bool = false, online: Bool = true, auto: Bool = false, voice: String = "", empty: Bool = false) {
-        self.name = name; self.isBot = isBot; self.online = online; self.auto = auto; self.voice = voice; self.empty = empty
+    /// 选的人物（Guise.wire），老版本没有。
+    public var look: String?
+    public init(name: String, isBot: Bool = false, online: Bool = true, auto: Bool = false, voice: String = "", empty: Bool = false, look: String? = nil) {
+        self.look = look; self.name = name; self.isBot = isBot; self.online = online; self.auto = auto; self.voice = voice; self.empty = empty
     }
 }
 
@@ -24,7 +26,10 @@ public struct RoomInfo: Codable, Sendable, Hashable {
     public var seats: [RoomSeat]
     public var iAmHost: Bool
     public var playing: Bool
-    public init(code: String, rules: RuleSet, handWash: Bool, seats: [RoomSeat], iAmHost: Bool, playing: Bool) {
+    /// 我实际坐在哪一方。每个人的背景要不一样，就像真的坐在桌子四边。
+    public var mySeat: Int?
+    public init(code: String, rules: RuleSet, handWash: Bool, seats: [RoomSeat], iAmHost: Bool, playing: Bool, mySeat: Int? = nil) {
+        self.mySeat = mySeat
         self.code = code; self.rules = rules; self.handWash = handWash; self.seats = seats; self.iAmHost = iAmHost; self.playing = playing
     }
 }
@@ -43,6 +48,16 @@ public enum ClientMessage: Codable, Sendable {
     case nextHand
     case auto(Bool)
     case say(String)
+    // 以下 1.0 起
+    case look(String)
+    /// 等人时换了人物，名字和声音跟着换。
+    case rename(name: String, voice: String)
+    case chat(String)
+    case propose(Motion)
+    case vote(id: Int, yes: Bool)
+    /// 房主在等人时改设置。
+    case retune(rules: RuleSet, handWash: Bool)
+    case ping(Int)
 }
 
 public enum NetAsk: Codable, Sendable {
@@ -89,6 +104,16 @@ public enum ServerMessage: Codable, Sendable {
     case askOver
     case said(seat: Int, key: String)
     case error(String)
+    // 以下 1.0 起。老客户端认不出来，会直接跳过。
+    case chat(seat: Int, text: String)
+    case ballot(Ballot)
+    case ballotOver(motion: Motion, passed: Bool, note: String)
+    /// 这一局作废重来，后面跟着新的一局。
+    case voided
+    case ledger(MatchLog, rounds: Int)
+    /// 一场打完，或者有人离桌。
+    case matchOver(MatchLog, reason: String)
+    case pong(Int)
 }
 
 public enum NetCoder {

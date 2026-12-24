@@ -29,6 +29,8 @@ struct BodyPose {
     var footPitch = Pair<Float>(0, 0)
     /// 手臂垂着的程度（1 = 走路时自然下垂，0 = 手去够目标点），以及摆臂角度（正 = 往前）。
     var hang = Pair<Float>(0, 0), swing = Pair<Float>(0, 0)
+    /// 动作来自真人捕捉：身体、腿、手臂照着演，lean 只是额外再弯多少，脚踝用上面的 ankle 校正。
+    var mocap = false
 
     static func forward(_ yaw: Float) -> SIMD3<Float> { [-sin(yaw), 0, -cos(yaw)] }
     static func right(_ yaw: Float) -> SIMD3<Float> { [cos(yaw), 0, -sin(yaw)] }
@@ -247,5 +249,31 @@ struct Settle {
         }
         p.sway = from.sway * (1 - x); p.roll = 0; p.turn = 0; p.chest = 0
         return p
+    }
+}
+
+/// 踩住的脚钉在地上不动；抬起来以后，把钉住时积下的偏差慢慢消掉。
+struct FootLock {
+    private(set) var locked = false
+    var travelled: Float = 0
+    private var at = SIMD3<Float>(), yaw: Float = 0, err = SIMD3<Float>(), errYaw: Float = 0, out: SIMD3<Float>?, outYaw: Float = 0
+
+    mutating func solve(_ goal: SIMD3<Float>, _ goalYaw: Float, planted: Bool, _ dt: Float) -> (SIMD3<Float>, Float) {
+        guard let last = out else { out = goal; outYaw = goalYaw; at = goal; yaw = goalYaw; locked = planted; return (goal, goalYaw) }
+        func flat(_ v: SIMD3<Float>) -> SIMD3<Float> { SIMD3(v.x, 0, v.z) }
+        if locked {
+            let far = simd_length(flat(goal - at)), twist = abs(turned(yaw, goalYaw, 1) - yaw)
+            if !planted || far > 0.20 || twist > 0.75 { locked = false; err = flat(at - goal); errYaw = turned(goalYaw, yaw, 1) - goalYaw }
+        } else if planted, simd_length(err) < 0.03, abs(errYaw) < 0.25 { locked = true; at = last; yaw = outYaw }
+        var p: SIMD3<Float>, y: Float
+        if locked { p = SIMD3(at.x, goal.y, at.z); y = yaw } else {
+            let k = exp(-dt * 13); err *= k; errYaw *= k
+            p = goal + err; y = goalYaw + errYaw
+            // 该踩着却在挪（原地转身）：小抬一下脚，别蹭着地滑
+            if planted { p.y += min(0.03, simd_length(err) * 0.35) }
+        }
+        travelled += simd_length(flat(p - last))
+        out = p; outYaw = y
+        return (p, y)
     }
 }

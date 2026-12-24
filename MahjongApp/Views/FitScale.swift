@@ -16,10 +16,14 @@ struct FitScale<Content: View>: View {
             // 没有刘海的设备安全边距是 0，自己留一点，按钮不贴边
             let left = max(0, 22 - g.safeAreaInsets.leading / k), right = max(0, 22 - g.safeAreaInsets.trailing / k)
             content
+                .geometryGroup()
                 .padding(.leading, left).padding(.trailing, right)
                 .frame(width: g.size.width / k, height: g.size.height / k)
                 .scaleEffect(k, anchor: .topLeading)
                 .frame(width: g.size.width, height: g.size.height, alignment: .topLeading)
+                // 缩放是适配屏幕用的，不参与任何动画；不然面板一打开会先按错的大小画，再“长”到对的大小
+                .animation(nil, value: k)
         }
+        .ignoresSafeArea(.keyboard)
     }
 }

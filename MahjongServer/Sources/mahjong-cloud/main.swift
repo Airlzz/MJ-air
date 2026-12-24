@@ -46,6 +46,7 @@ enum Limits {
 final class Session {
     let channel: Channel, ip: String, hub: Hub
     private var player: Player?
+    private var epoch = 0
     private var closed = false, admitted = false
     private var allowance = 60.0, last = Date()
     private var wrong: [Date] = []
@@ -60,7 +61,7 @@ final class Session {
     func gone() {
         if admitted { admitted = false; Limits.exit(ip) }
         closed = true
-        if let p = player { player = nil; hub.gone(p) }
+        if let p = player { player = nil; hub.gone(p, epoch: epoch) }
     }
     func take(_ d: Data) {
         guard !closed else { return }
@@ -73,6 +74,7 @@ final class Session {
         if case .hello(let n, let v, let t, let ver) = m {
             guard player == nil else { return }
             player = hub.hello(name: n, voice: String(v.prefix(16)), token: t, version: ver) { [weak self] in self?.send($0) }
+            epoch = player?.epoch ?? 0
             if player == nil { Task { try? await Task.sleep(for: .seconds(0.5)); self.channel.close(promise: nil) } }
         } else if let p = player {
             if case .join(let code) = m {

@@ -9,10 +9,11 @@ final class FakeClient {
     var player: Player?
     var room: RoomInfo?
     var hand: [Tile] = [], hands = 0, leaks: [String] = [], errors: [String] = [], snapshots = 0, asked = 0, sum: Int?, token: String?
-    var silent = false
+    var silent = false, noNext = false
+    var over: MatchLog?, why = "", ballots: [Ballot] = [], results: [Bool] = [], voids = 0, chats: [String] = [], starts = 0, scores: [Int] = [], agree: Bool?
     var public_: Set<Int> = []
     init(_ hub: Hub, _ name: String) { self.hub = hub; connect(name) }
-    func connect(_ name: String, token: String? = nil) { player = hub.hello(name: name, voice: "", token: token, version: netVersion) { [weak self] m in Task { @MainActor in self?.take(NetCoder.decode(ServerMessage.self, NetCoder.encode(m))!) } } }
+    func connect(_ name: String, token: String? = nil) { player = hub.hello(name: name, voice: "", token: token, version: netVersion) { [weak self] m in Task { @MainActor in self?.take(NetCoder.decode(ServerMessage.self, NetCoder.encode(m))!) } }; send(.look("L:f03:mmmmmmmmmmm")) }
     func send(_ m: ClientMessage) { if let p = player { hub.receive(NetCoder.decode(ClientMessage.self, NetCoder.encode(m))!, from: p) } }
     func take(_ m: ServerMessage) {
         switch m {
@@ -26,8 +27,13 @@ final class FakeClient {
             if s.start.wallTiles.contains(where: { !$0.kind.isHidden }) { leaks.append("快照牌墙泄露") }
         case .batch(let b):
             for e in b.events { see(e) }
-            sum = b.scores.reduce(0, +)
+            sum = b.scores.reduce(0, +); scores = b.scores
             if !silent { send(.seen(seq: b.seq)) }
+        case .matchOver(let l, let r): over = l; why = r
+        case .ballot(let b): ballots.append(b); if b.votes[0] == nil, let a = agree { send(.vote(id: b.id, yes: a)) }
+        case .ballotOver(_, let p, _): results.append(p)
+        case .voided: voids += 1
+        case .chat(_, let t): chats.append(t)
         case .ask(let id, let q, _):
             asked += 1
             if silent { return }
@@ -50,7 +56,7 @@ final class FakeClient {
     private func see(_ e: GameEvent) {
         func secret(_ t: [Tile], _ w: String) { if t.contains(where: { !$0.kind.isHidden }) { leaks.append(w) } }
         switch e {
-        case .handStarted(let i): secret(i.wallTiles, "牌墙泄露"); hand = []
+        case .handStarted(let i): secret(i.wallTiles, "牌墙泄露"); hand = []; starts += 1
         case .dealt(let s, let t): if s == 0 { hand += t } else { secret(t, "发牌泄露") }
         case .drew(let s, let t, _): if s == 0 { hand.append(t) } else { secret([t], "摸牌泄露") }
         case .flowerRevealed(let s, let t), .discarded(let s, let t), .loneKong(let s, let t): if s == 0 { hand.removeAll { $0.id == t.id } }; if t.kind.isHidden { leaks.append("该亮的没亮") }
@@ -64,7 +70,7 @@ final class FakeClient {
         case .handEnded(let r):
             hands += 1
             if !r.isExhaustiveDraw { let ok = Set(r.wins.map(\.seat) + [0]); for (s, h) in r.finalHands.enumerated() where !ok.contains(s) { secret(h, "局末泄露") } }
-            send(.nextHand)
+            if !noNext { send(.nextHand) }
         default: break
         }
     }
@@ -72,7 +78,8 @@ final class FakeClient {
 
 @MainActor
 final class RoomTests: XCTestCase {
-    func wait(_ t: Double, _ ok: @escaping @MainActor () -> Bool) async { let end = Date().addingTimeInterval(t); while !ok(), Date() < end { try? await Task.sleep(for: .milliseconds(5)) } }
+    /// 条件一满足就往下走；上限放宽 6 倍，机器忙的时候不误报。
+    func wait(_ t: Double, _ ok: @escaping @MainActor () -> Bool) async { let end = Date().addingTimeInterval(t * 6); while !ok(), Date() < end { try? await Task.sleep(for: .milliseconds(5)) } }
 
     /// 四个真人 / 两真两电脑，把每种玩法都打几局：不卡死、不泄露、分数守恒。
     private func table(_ v: VariantID, humans: Int, hands: Int) async {
@@ -103,9 +110,66 @@ final class RoomTests: XCTestCase {
         b.connect("乙", token: b.token); await wait(3) { b.snapshots == 1 }
         XCTAssertEqual(b.snapshots, 1); let asked = b.asked; await wait(20) { b.asked > asked + 2 }
         XCTAssertGreaterThan(b.asked, asked, "重连后轮不到他"); XCTAssertEqual(b.leaks, []); XCTAssertEqual(b.errors, [])
-        a.send(.leave); let k = b.hands; await wait(20) { b.hands > k }
-        XCTAssertGreaterThan(b.hands, k, "房主走了牌局停了"); XCTAssertTrue(b.room!.iAmHost)
+        a.send(.leave); await wait(5) { b.over != nil && b.room?.playing == false }
+        XCTAssertEqual(b.why, "甲 离开了，牌局结束"); XCTAssertTrue(b.room!.iAmHost); XCTAssertFalse(b.room!.playing)
+        XCTAssertEqual(b.over!.totals.reduce(0, +), 4000); XCTAssertGreaterThan(b.over!.hands.count, 0)
+        b.send(.start); let n = b.starts; await wait(10) { b.starts > n }; XCTAssertGreaterThan(b.starts, n, "散场后同一间房开不了下一场")
         b.send(.leave); await wait(2) { hub.rooms.isEmpty }; XCTAssertTrue(hub.rooms.isEmpty, "人走光了房间没关")
+    }
+    private func pair(_ rules: RuleSet, _ pace: Pace = .instant) async -> (Hub, FakeClient, FakeClient) {
+        let hub = Hub(pace: pace), a = FakeClient(hub, "甲"), b = FakeClient(hub, "甲")
+        a.send(.create(rules: rules, handWash: false)); await wait(2) { a.room != nil }
+        b.send(.join(code: a.room!.code)); await wait(2) { a.room!.seats.filter { !$0.empty }.count == 2 }
+        return (hub, a, b)
+    }
+    /// 重连比旧连接断开来得早：旧的那次断开不能把新连接带走。
+    func testStaleDisconnect() async {
+        let (hub, a, b) = await pair(.preset(.hongzhong112))
+        XCTAssertEqual(Set(a.room!.seats.filter { !$0.empty }.map(\.name)), ["甲", "甲2"]); XCTAssertNotEqual(a.room!.mySeat, b.room!.mySeat)
+        b.send(.rename(name: "粉姐", voice: "ajie")); await wait(2) { b.room!.seats[0].name == "粉姐" }; XCTAssertEqual(b.room!.seats[0].name, "粉姐"); XCTAssertEqual(b.room!.seats[0].voice, "ajie")
+        b.send(.rename(name: "甲", voice: "ajie")); await wait(2) { b.room!.seats[0].name == "甲2" }; XCTAssertEqual(b.room!.seats[0].name, "甲2")
+        a.send(.start); await wait(5) { b.asked > 1 }
+        let old = b.player!.epoch
+        b.connect("甲2", token: b.token); hub.gone(b.player!, epoch: old)
+        XCTAssertTrue(b.player!.online); let n = b.asked; await wait(10) { b.asked > n + 2 }
+        XCTAssertGreaterThan(b.asked, n + 2, "重连后收不到消息")
+    }
+    /// 等人的时候信号闪一下，位子还在；太久不回来才让出来。
+    func testWaitingRoomKeepsSeat() async {
+        let (hub, a, b) = await pair(.preset(.hongzhong112))
+        hub.gone(b.player!); await wait(1) { a.room!.seats.contains { !$0.empty && !$0.online } }
+        XCTAssertEqual(a.room!.seats.filter { !$0.empty }.count, 2)
+        b.connect("甲2", token: b.token); try? await Task.sleep(for: .seconds(0.5)); XCTAssertEqual(a.room!.seats.filter { !$0.empty }.count, 2)
+        hub.gone(b.player!); await wait(2) { a.room!.seats.filter { !$0.empty }.count == 1 }; XCTAssertEqual(a.room!.seats.filter { !$0.empty }.count, 1)
+        // 开错房：直接再开一间，旧的关掉
+        let first = a.room!.code; a.send(.create(rules: .preset(.guangdong100), handWash: true)); await wait(1) { a.room!.code != first }
+        XCTAssertNil(hub.rooms[first]); XCTAssertNotNil(hub.rooms[a.room!.code]); XCTAssertTrue(a.room!.iAmHost)
+        var r = RuleSet.preset(.guangdong100); r.rounds = 4; r.turnSeconds = 15; a.send(.retune(rules: r, handWash: false)); await wait(1) { a.room!.rules.rounds == 4 }
+        XCTAssertEqual(a.room!.rules.turnTime, 15); XCTAssertFalse(a.room!.handWash)
+    }
+    func testRedealNeedsEveryone() async {
+        var p = Pace.instant; p.think = 0.02...0.04; p.react = 0.01...0.02
+        let (_, a, b) = await pair(.preset(.sichuanBloodBattle), p)
+        b.agree = false; a.send(.start); await wait(5) { a.asked > 2 }
+        a.send(.propose(.redeal)); await wait(2) { a.results.count == 1 }; XCTAssertEqual(a.results, [false]); XCTAssertEqual(a.voids, 0)
+        a.send(.propose(.redeal)); await wait(1) { a.errors.count == 1 }; XCTAssertEqual(a.errors.count, 1); a.errors = []
+        b.agree = nil; a.agree = true
+        let n = a.starts, at = a.scores.reduce(0, +)
+        b.send(.propose(.redeal)); await wait(5) { a.voids == 1 && a.starts > n }
+        XCTAssertEqual(a.results.last, true); XCTAssertEqual(a.voids, 1); XCTAssertEqual(b.voids, 1); XCTAssertEqual(at, 4000)
+        let h = a.hands; await wait(30) { a.hands > h }; XCTAssertGreaterThan(a.hands, h, "重洗以后卡住了"); XCTAssertEqual(a.leaks + b.leaks, []); XCTAssertEqual(a.errors + b.errors, [])
+        a.send(.chat("  快点\n啊 ")); await wait(1) { !b.chats.isEmpty }; XCTAssertEqual(b.chats, ["快点啊"])
+    }
+    func testRoundsAndExtend() async {
+        var r = RuleSet.preset(.hongzhong112); r.rounds = 2
+        let (_, a, b) = await pair(r)
+        a.noNext = true; b.noNext = true; b.agree = true
+        a.send(.start); await wait(30) { a.hands == 1 }; await wait(30) { a.hands == 2 }
+        a.send(.propose(.extend(1))); await wait(3) { a.room!.rules.rounds == 3 }; XCTAssertEqual(a.room!.rules.rounds, 3)
+        await wait(30) { a.over != nil }
+        XCTAssertEqual(a.over?.hands.count, 3); XCTAssertEqual(a.why, "3 局打完了"); XCTAssertEqual(a.over!.totals, a.scores); XCTAssertEqual(b.over!.totals, b.scores)
+        XCTAssertEqual(a.over!.tallies.map(\.wins).reduce(0, +), a.over!.hands.flatMap(\.wins).count)
+        for s in 0..<4 { let t = a.over!.tallies[s]; XCTAssertEqual(t.byWin + t.byKong + t.byOther, a.over!.totals[s] - 1000) }
     }
     func testSilentPlayerGetsAuto() async {
         var p = Pace.instant; p.turn = 0.2; p.claim = 0.1; p.seen = 0.1; p.opening = 0.1

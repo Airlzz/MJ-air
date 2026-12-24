@@ -16,7 +16,7 @@ struct KongKeMahjongApp: App {
     }
 }
 
-enum Panel: Equatable { case play, online, friend, profile, rules, settings }
+enum Panel: Equatable { case play, online, friend, profile, rules, settings, wardrobe }
 
 /// 全程只有一间棋牌室：主页、牌局都在同一个 3D 场景里，换的只是镜头和上面那层界面。
 struct RootView: View {
@@ -24,12 +24,15 @@ struct RootView: View {
     @State private var controller: GameController?
     @State private var link = RoomLink()
     @State private var panel: Panel?
+    @State private var shown: Panel?
     @State private var ready = false
     @State private var splash = true
     @State private var curtain: Color?          // 离桌、跳过时的幕布
     @State private var walking = false          // 四个人正从茶几走去牌桌
     @State private var beat: IntroBeat?         // 片头演到哪了
     @State private var gate = true              // 还没点“开始”：画面上只有房间和人
+    @State private var tuning: VariantID?       // 从主页直接进某种玩法的参数页
+    @State private var dressing = 0             // 正在给谁换装
     @State private var table = ""               // 片头报的玩法名
     @State private var friend = Int(ProcessInfo.processInfo.environment["MJ_COVER"] ?? "") ?? 2
     @State private var variant = Pref.lastVariant ?? .sichuanBloodBattle
@@ -64,6 +67,7 @@ struct RootView: View {
                     }
                     .onEnded { v in
                         lastDrag = .zero
+                        scene.dropFree()
                         if let c = controller, case .dice = c.phase { c.flickDice([Float(v.predictedEndTranslation.width / 260), Float(-v.predictedEndTranslation.height / 260)]); return }
                         if controller == nil, panel == nil, !splash, !gate, abs(v.translation.width) > 40 { turn(v.translation.width < 0 ? 1 : -1) }
                     }
@@ -80,23 +84,30 @@ struct RootView: View {
             .accessibilityHidden(panel != nil || splash)
 
             if let c = controller {
-                FitScale { HUDView(controller: c, onExit: leaveTable, onSettings: { panel = .settings }) }
+                FitScale { HUDView(controller: c, onExit: { leaveTable() }, onSettings: { panel = .settings }, onAgain: again) }
                     .transition(.opacity)
             } else if walking {
                 if let beat { IntroView(beat: beat, mode: table, foes: foes).transition(.opacity) }
                 FitScale { skipButton }.transition(.opacity)
             } else if ready, gate, !splash {
                 StartGate(onTap: begin).transition(.opacity)
-            } else if ready, !gate, panel == nil, env["MJ_NOUI"] == nil {          // MJ_NOUI：拍宣传图时不要界面
+            } else if ready, !gate, env["MJ_NOUI"] == nil {          // MJ_NOUI：拍宣传图时不要界面
                 HomeShade().transition(.opacity)
                 FitScale {
                     HomeOverlay(seat: friend, variant: $variant, onTurn: turn,
-                                onStart: { sit(RuleOptions.apply(to: .preset(variant))) }, onOpen: open)
+                                onStart: { sit(RuleOptions.apply(to: .preset(variant))) }, onOpen: { $0 == .wardrobe ? dress(0) : open($0) }, onTune: { tuning = variant; open(.play) })
                 }
+                    // 开面板时主页留着，只是淡掉；拆了重建会空几帧，看着像闪了一下
+                    .opacity(panel == nil ? 1 : 0).allowsHitTesting(panel == nil).accessibilityHidden(panel != nil)
                     .transition(.opacity)
             }
 
-            if let p = panel { panelBack(p); FitScale { panelView(p) }.transition(.opacity.combined(with: .scale(scale: 0.96))) }
+            // 关掉时先淡出再卸下（shown 比 panel 晚一点清空），不会一下子没了、空几帧才见主页
+            if let p = panel ?? shown {
+                Group { panelBack(p); FitScale { panelView(p) } }
+                    .opacity(panel == nil ? 0 : 1).allowsHitTesting(panel != nil).accessibilityHidden(panel == nil)
+                    .transition(.opacity)
+            }
 
             if let curtain { curtain.ignoresSafeArea().transition(.opacity) }
             if splash {
@@ -112,19 +123,22 @@ struct RootView: View {
             }
         }
         .animation(.easeInOut(duration: 0.28), value: panel)
+        .onChange(of: panel) { _, p in
+            if p != nil { shown = p } else { Task { try? await Task.sleep(for: .seconds(0.32)); if panel == nil { shown = nil } } }
+        }
         .animation(.easeInOut(duration: 0.4), value: controller == nil)
         .animation(.easeOut(duration: 0.35), value: gate)
         .background(Color.black)
         .onChange(of: phase) { _, p in
             switch p {
-            case .active: SoundEngine.shared.resume()
+            case .active: SoundEngine.shared.resume(); link.probe()          // 回到前台先看看连接还活着没有
             case .background: SoundEngine.shared.pause()          // 切到后台就安静，不占音频
             default: break
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: ProcessInfo.thermalStateDidChangeNotification).receive(on: DispatchQueue.main)) { _ in cool() }
         .onChange(of: coolDown) { cool() }
-        .onChange(of: link.room.flatMap { $0.playing ? $0.code : nil }) { _, code in if code != nil { sitOnline() } }
+        .task(id: link.room.map { "\($0.code)\($0.playing)" }) { await followRoom() }
         .task {
             SoundEngine.shared.start()
             if env["MJ_FPS"] != nil { scene.logFrames = true }                    // 调试：主页也打印帧率
@@ -133,7 +147,7 @@ struct RootView: View {
                 await scene.buildRoom()
                 ready = true                                                      // 不管怎么进来的，离桌后主页都要能用
                 if env["MJ_WALK"] != nil { await scene.startLobby(); try? await Task.sleep(for: .seconds(4)) }      // 调试：从茶几走过去
-                if let t = env["MJ_SOAK"].flatMap(Double.init) { Task { await soak(.preset(id), step: t) } } else { sit(.preset(id)) }
+                if let t = env["MJ_SOAK"].flatMap(Double.init) { Task { await soak(preset(id), step: t) } } else { sit(preset(id)) }
                 return
             }
             try? await Task.sleep(for: .seconds(0.1))
@@ -150,7 +164,7 @@ struct RootView: View {
                 while link.state != .online { try? await Task.sleep(for: .seconds(0.2)) }
                 let part = o.split(separator: ":", maxSplits: 1).map(String.init)
                 if part[0] == "create", let v = VariantID(rawValue: part[1]) {
-                    link.send(.create(rules: .preset(v), handWash: env["MJ_WASH"] == "1"))
+                    link.send(.create(rules: preset(v), handWash: env["MJ_WASH"] == "1"))
                     while link.room == nil { try? await Task.sleep(for: .seconds(0.1)) }
                     if let f = env["MJ_CODE"] { try? link.room!.code.write(toFile: f, atomically: true, encoding: .utf8) }
                     let need = env["MJ_NEED"].flatMap(Int.init) ?? 2
@@ -165,11 +179,13 @@ struct RootView: View {
             if let p = env["MJ_PANEL"] {                                          // 调试：直接打开某个面板
                 splash = false
                 if p == "home" { return }
-                open(["play": .play, "online": .online, "friend": .friend, "profile": .profile, "rules": .rules, "settings": .settings][p] ?? .play)
+                open(["play": .play, "online": .online, "friend": .friend, "profile": .profile, "rules": .rules, "settings": .settings, "wardrobe": .wardrobe][p] ?? .play)
             }
         }
     }
 
+    /// 调试：MJ_ROUNDS 指定打几局。
+    private func preset(_ v: VariantID) -> RuleSet { var r = RuleSet.preset(v); r.rounds = env["MJ_ROUNDS"].flatMap(Int.init); return r }
     /// 机身发烫就降档：先降分辨率、最多 60 帧，再烫只留六成。
     private func cool() {
         let k: CGFloat
@@ -195,7 +211,7 @@ struct RootView: View {
         var r: [Int: (name: String, line: String)] = [:]
         let room = link.room
         for s in 1..<4 {
-            let f = Friend.all[s]!
+            let f = Friend.at(s)
             if let room, room.playing, s < room.seats.count, !room.seats[s].isBot { r[s] = (room.seats[s].name, "你的好友，今天是你的敌人。") }
             else if let room, room.playing, s < room.seats.count { r[s] = (room.seats[s].name, "电脑。不会手下留情。") }
             else { r[s] = (f.name, "“\(f.line)”") }
@@ -205,12 +221,15 @@ struct RootView: View {
 
     private func open(_ p: Panel) {
         panel = p
-        scene.focusLounge(p == .profile ? 0 : p == .friend ? friend : nil)
+        if p != .wardrobe { scene.focusLounge(p == .profile ? 0 : p == .friend ? friend : nil) }
     }
     private func close() {
+        scene.lounge?.facing = nil; scene.lounge?.near = false
         scene.focusLounge(nil)
         panel = nil
     }
+    /// 去换装：s 是给谁换。
+    private func dress(_ s: Int) { dressing = s; open(.wardrobe) }
     /// 换一位牌友当封面。
     private func turn(_ d: Int) {
         friend = (friend - 1 + d + 3) % 3 + 1
@@ -219,12 +238,58 @@ struct RootView: View {
         SoundEngine.shared.play(.tileSlide, volume: 0.6)
     }
 
+    /// 房间一开打就入座。之前是碰上“正忙着”就放弃，后面再也不试，人就卡在主页了；现在会一直等到能坐下为止。
+    private func followRoom() async {
+        while !Task.isCancelled {
+            guard let r = link.room, r.playing else { return }
+            if let c = controller, c.link != nil { return }
+            if let c = controller { await c.shutdown(); controller = nil }
+            if walking { scene.lounge?.skip() }
+            if !walking, curtain == nil, ready { sit(r.rules, online: true); return }
+            try? await Task.sleep(for: .seconds(0.1))
+        }
+    }
+    /// 联机时按座位把四个人换上。
+    private func castRoom() async {
+        guard let r = link.room else { return }
+        await withTaskGroup(of: Void.self) { g in
+            for s in 0..<4 {
+                let l = s == 0 ? link.look : r.seats[s].look.flatMap { Guise(wire: $0) ?? Persona.find($0).map { Guise(who: $0.id) } }
+                if let l, scene.looks[s] != l { g.addTask { @MainActor in await scene.recast(s, l) } }
+            }
+        }
+    }
+    /// 总账看完：单机再来一场；联机回房间，凑齐了接着开。
+    private func again() {
+        guard let c = controller else { return }
+        if c.link == nil { c.nextHand() } else { leaveTable(keepRoom: true) }
+    }
+
     private func sit(_ r: RuleSet) { sit(r, online: false) }
     private func sit(_ r: RuleSet, online: Bool) {
         guard controller == nil, curtain == nil, !walking else { return }
         if env["MJ_PLAY"] == nil, !online { Pref.lastVariant = r.variant; variant = r.variant }
         UIApplication.shared.isIdleTimerDisabled = true     // 打牌时不自动锁屏
         table = r.variant.short; beat = nil
+        if online {                                              // 联机不走过去了，四台手机一起直接上桌，谁也不等谁
+            walking = true
+            withAnimation(.easeIn(duration: 0.2)) { curtain = Flat.night }
+            Task {
+                try? await Task.sleep(for: .seconds(0.22))
+                panel = nil
+                await castRoom()
+                scene.setTable(hand: link.room?.handWash ?? false)
+                scene.leaveLobby()
+                scene.turnRoom(link.room?.mySeat ?? 0)
+                let c = GameController(rules: r, scene: scene, link: link)
+                controller = c
+                walking = false
+                c.start()
+                try? await Task.sleep(for: .seconds(0.15))
+                withAnimation(.easeOut(duration: 0.35)) { curtain = nil }
+            }
+            return
+        }
         withAnimation(.easeInOut(duration: 0.45)) { walking = true; panel = nil }
         Task {
             let hand = online ? link.room?.handWash ?? false : Pref.handWash
@@ -252,33 +317,20 @@ struct RootView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing).padding(.bottom, 44)
     }
 
-    /// 联机房开打了就入座；已经坐在另一间房的桌上，先收掉那一桌。
-    private func sitOnline() {
-        Task {
-            while curtain != nil { try? await Task.sleep(for: .seconds(0.1)) }
-            guard let r = link.room, r.playing else { return }
-            if let c = controller {
-                guard c.link != nil else { return }
-                await c.shutdown()
-                controller = nil
-                link.resync()
-            }
-            sit(r.rules, online: true)
-        }
-    }
-
-    private func leaveTable() {
+    private func leaveTable(keepRoom: Bool = false) {
         guard let c = controller, curtain == nil else { return }
+        if c.link != nil, !keepRoom { link.leaveRoom() }          // 先告诉服务器，别让别人等我收拾
         withAnimation(.easeIn(duration: 0.28)) { curtain = Flat.night }
         UIApplication.shared.isIdleTimerDisabled = false
         Task {
             try? await Task.sleep(for: .seconds(0.32))
             await c.shutdown()
-            if c.link != nil { link.leaveRoom() }
             controller = nil
             panel = nil
             scene.cover = friend
+            await scene.restoreCast()
             await scene.startLobby()
+            if keepRoom, link.room != nil { panel = .online }
             withAnimation(.easeOut(duration: 0.45)) { curtain = nil }
         }
     }
@@ -309,7 +361,7 @@ struct RootView: View {
 
     @ViewBuilder
     private func panelBack(_ p: Panel) -> some View {
-        if p != .friend, p != .profile {
+        if p != .friend, p != .profile, p != .wardrobe {
             Color.black.opacity(0.35).ignoresSafeArea().onTapGesture(perform: close).accessibilityHidden(true).transition(.opacity)
         }
     }
@@ -317,21 +369,23 @@ struct RootView: View {
     @ViewBuilder
     private func panelView(_ p: Panel) -> some View {
         if p == .friend {
-            FriendCard(seat: friend, onNext: turn, onClose: close)
+            FriendCard(seat: friend, onNext: turn, onChange: { dress(friend) }, onClose: close)
         } else if p == .profile {
-            ProfileView(onName: { n in Task { await scene.setNameplate(n) } }, onClose: close)
+            ProfileView(onName: { n in Task { await scene.setNameplate(n) } }, onDress: { dress(0) }, onClose: close)
+        } else if p == .wardrobe {
+            WardrobeView(scene: scene, seat: $dressing, onClose: close)
         } else {
             ZStack {
                 Group {
                     switch p {
-                    case .play: PlayPanel(onStart: sit, onClose: close)
+                    case .play: PlayPanel(start: tuning, onStart: { tuning = nil; sit($0) }, onClose: { tuning = nil; close() })
                     case .online: OnlinePanel(link: link, onClose: close, variant: variant)
                     case .rules: RulesPanel(onClose: close)
                     default: SettingsPanel(onClose: close) { controller?.applyPreferences() ?? SoundEngine.shared.applySettings() }
                     }
                 }
                 .padding(.horizontal, 22).padding(.vertical, 12)
-                .frame(maxWidth: 860, maxHeight: 560)
+                .frame(maxWidth: 800, maxHeight: 520)
             }
         }
     }

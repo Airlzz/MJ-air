@@ -6,7 +6,7 @@ struct VoicePicker: View {
     var onRecord: () -> Void
     var onChange: () -> Void
     @State private var picks = VoicePack.choice()
-    private let who = ["我", "王叔", "李姐", "阿强"]
+    private let who = ["我"] + (1..<4).map(Cast.name)
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {

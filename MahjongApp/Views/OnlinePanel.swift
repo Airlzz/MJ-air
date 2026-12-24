@@ -1,67 +1,135 @@
 import SwiftUI
 import MahjongCore
 
-/// 好友同桌：连服务器 → 开房 / 输房号 / 匹配 → 等人 → 开打。
+/// 好友同桌：输房号或者开一桌 → 选人物、等人 → 开打。
 struct OnlinePanel: View {
     let link: RoomLink
     var onClose: () -> Void
-    @State private var step = Step.menu
     @State private var code = ""
+    @State private var changing = false          // 改服务器地址
+    @State private var tuning = false            // 改牌局参数
+    @State private var strangers = false         // 正在匹配
     @State var variant: VariantID
     @State private var host = RoomLink.savedHost == RoomLink.lan ? "" : RoomLink.savedHost
-    enum Step { case menu, create, join, match, address }
 
     var body: some View {
-        Sheet(title: title, back: step != .menu && link.room == nil, onClose: back) {
-            VStack(spacing: 14) {
-                if let r = link.room { room(r) } else {
-                    switch link.state {
-                    case .online: if link.matching != nil { matching } else { menu }
-                    default: if step == .address { address } else { status }
+        Sheet(title: title, back: tuning || changing, onClose: back) {
+            Group {
+                if changing { address }
+                else if tuning { tune }
+                else if let r = link.room { RoomView(link: link, room: r, onTune: { tuning = true }, onLeave: leave) }
+                else if link.matching != nil { matching }
+                else { menu }
+            }
+            .padding(.horizontal, 22).padding(.bottom, 16)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay(alignment: .top) {                       // 提示浮在上面，不推动按键
+                if let n = link.notice ?? link.closedReason {
+                    Text(n).font(.system(size: 14, weight: .bold)).foregroundStyle(.white).padding(.horizontal, 16).frame(minHeight: 36)
+                        .background(Capsule().fill(Flat.red)).allowsHitTesting(false).transition(.opacity)
+                }
+            }
+        }
+        .overlay(alignment: .topTrailing) { signal.padding(.top, 24).padding(.trailing, 70) }
+        .onAppear { link.connect() }
+        .animation(.easeOut(duration: 0.18), value: tuning)
+        .animation(.easeOut(duration: 0.18), value: link.room == nil)
+        .animation(.easeOut(duration: 0.18), value: link.notice)
+    }
+    private var title: String { changing ? "服务器地址" : tuning ? "牌局参数" : link.room != nil ? "房间" : "好友同桌" }
+    private func back() {
+        if changing { changing = false; return }
+        if tuning { tuning = false; return }
+        link.notice = nil
+        if link.room != nil { leave(); return }
+        if link.matching != nil { link.leaveRoom(); return }
+        link.rest()
+        onClose()
+    }
+    private func leave() { link.leaveRoom(); code = "" }
+
+    /// 连接状况，一直看得到。
+    private var signal: some View {
+        let (c, t): (Color, String) = {
+            switch link.state {
+            case .online: return (Flat.green, link.delay.map { "\($0) 毫秒" } ?? "已连上")
+            case .failed: return (Flat.red, "没连上，点这里重试")
+            case .off: return (Flat.sub, "")
+            default: return (Color(red: 0.80, green: 0.52, blue: 0.08), "正在连接")
+            }
+        }()
+        return Button { if case .failed = link.state { link.connect() } } label: {
+            HStack(spacing: 6) { Circle().fill(c).frame(width: 8, height: 8); Text(t).font(.system(size: 13, weight: .bold)).monospacedDigit() }.foregroundStyle(c).padding(.horizontal, 10).frame(height: 32)
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: 菜单：左边开房，右边输房号
+
+    private var menu: some View {
+        HStack(spacing: 16) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("开一桌").font(.system(size: 20, weight: .black))
+                HStack(spacing: 0) {
+                    Text(variant.short).font(.system(size: 28, weight: .black)).lineLimit(1).minimumScaleFactor(0.6)
+                    Spacer(minLength: 4)
+                    arrow("chevron.left", "上一种玩法", -1); arrow("chevron.right", "下一种玩法", 1)
+                }
+                let r = RuleOptions.apply(to: .preset(variant))
+                Button { tuning = true } label: {
+                    HStack { Text(brief(r)).font(.system(size: 14, weight: .semibold)).lineLimit(2).multilineTextAlignment(.leading); Spacer(minLength: 6); Text("改").font(.system(size: 14, weight: .black)).foregroundStyle(Flat.blue) }.padding(.horizontal, 14).frame(maxWidth: .infinity, minHeight: 50)
+                }
+                .buttonStyle(FlatButtonStyle(fill: Flat.ink.opacity(0.05), radius: 14)).accessibilityLabel("牌局参数：\(brief(r))，点一下修改")
+                Spacer(minLength: 0)
+                Button { link.ask(.create(rules: r, handWash: Pref.handWash)) } label: { label("开房", busy: isCreate).frame(maxWidth: .infinity, minHeight: 54) }.buttonStyle(FlatButtonStyle(fill: Flat.green, fg: .white, radius: 27)).disabled(link.asking != nil)
+                HStack {
+                    Button { link.ask(.match(rules: r)) } label: { Text("跟陌生人凑一桌").font(.system(size: 14, weight: .bold)).frame(minHeight: 40) }.disabled(link.asking != nil)
+                    Spacer()
+                    Button { changing = true } label: { Text("换服务器").font(.system(size: 14, weight: .bold)).frame(minHeight: 40) }
+                }
+                .buttonStyle(.plain).foregroundStyle(Flat.sub)
+            }
+            .padding(16).frame(maxWidth: .infinity, maxHeight: .infinity).background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Flat.card))
+            VStack(spacing: 10) {
+                HStack { Text("输房号").font(.system(size: 20, weight: .black)); Spacer(); if isJoin { ProgressView().tint(Flat.ink) } }
+                HStack(spacing: 6) {
+                    ForEach(0..<6, id: \.self) { i in
+                        Text(i < code.count ? String(Array(code)[i]) : " ").font(.system(size: 28, weight: .black)).monospacedDigit().frame(maxWidth: .infinity, minHeight: 48)
+                            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Flat.ink.opacity(0.05)).overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Flat.blue, lineWidth: i == code.count ? 2 : 0)))
+                    }
+                }
+                .accessibilityElement(children: .ignore).accessibilityLabel("房号 \(code)")
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 7), count: 3), spacing: 7) {
+                    ForEach(["1", "2", "3", "4", "5", "6", "7", "8", "9", "粘贴", "0", "删"], id: \.self) { k in
+                        Button { press(k) } label: { Text(k).font(.system(size: k.first!.isNumber ? 22 : 15, weight: .bold)).frame(maxWidth: .infinity, minHeight: 39) }.buttonStyle(FlatButtonStyle(fill: Flat.ink.opacity(0.05), radius: 12))
                     }
                 }
             }
-            .padding(.horizontal, 24).padding(.bottom, 16)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            // 提示浮在上面，不推动按键
-            .overlay(alignment: .bottom) {
-                if let n = link.notice {
-                    Text(n).font(.system(size: 14, weight: .bold)).foregroundStyle(.white).padding(.horizontal, 16).padding(.vertical, 8)
-                        .background(Capsule().fill(Flat.green)).padding(.bottom, 6).allowsHitTesting(false).transition(.opacity)
-                }
-            }
+            .padding(16).frame(width: 318).frame(maxHeight: .infinity).background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Flat.card))
         }
-        .onAppear { link.connect() }
-        .animation(.easeOut(duration: 0.2), value: step)
     }
-    private var title: String {
-        if link.room != nil { return "等人到齐" }
-        switch step { case .create: return "开一桌"; case .join: return "输房号"; case .match: return "匹配对手"; case .address: return "服务器地址"; case .menu: return "好友同桌" }
+    private var isCreate: Bool { if case .create = link.asking { return true }; if case .match = link.asking { return true }; return false }
+    private var isJoin: Bool { if case .join = link.asking { return true }; return false }
+    private func label(_ t: String, busy: Bool) -> some View { HStack(spacing: 8) { if busy { ProgressView().tint(.white) }; Text(t).font(.system(size: 19, weight: .black)) } }
+    private func brief(_ r: RuleSet) -> String { r.parameters.prefix(4).map { "\($0.0) \($0.1)" }.joined(separator: " · ") + " · " + (Pref.handWash ? "手搓洗牌" : "自动洗牌") }
+    private func arrow(_ i: String, _ t: String, _ d: Int) -> some View {
+        Button { let all = VariantID.allCases, k = all.firstIndex(of: variant)!; variant = all[(k + d + all.count) % all.count] } label: { Image(systemName: i).font(.system(size: 16, weight: .heavy)).frame(width: 44, height: 44).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel(t)
     }
-    private func back() {
+    private func press(_ k: String) {
         link.notice = nil
-        if link.room != nil { link.leaveRoom(); step = .menu; return }
-        if link.matching != nil { link.leaveRoom(); step = .menu; return }
-        if step != .menu { step = .menu; return }
-        link.disconnect()
-        onClose()
+        if k == "删" { _ = code.popLast() }
+        else if k == "粘贴" { let d = (UIPasteboard.general.string ?? "").split { !$0.isNumber }.first { $0.count == 6 }; if let d { code = String(d) } else { link.notice = "剪贴板里没有 6 位房号" } }
+        else if code.count < 6 { code += k }
+        if code.count == 6, k != "删" { link.ask(.join(code: code)); Task { try? await Task.sleep(for: .seconds(1.2)); if link.room == nil, link.asking == nil { code = "" } } }
     }
 
-    // MARK: 没连上
-
-    @ViewBuilder private var status: some View {
-        if case .failed(let why) = link.state {
-            Text("没连上").font(.system(size: 26, weight: .black))
-            Text(why).font(.system(size: 14)).foregroundStyle(Flat.sub).multilineTextAlignment(.center).frame(maxWidth: 460)
-            HStack(spacing: 12) {
-                big("再试一次", Flat.ink) { link.connect() }
-                big("换服务器", Flat.card, fg: Flat.ink) { step = .address }
-            }
-        } else {
-            ProgressView().controlSize(.large).tint(Flat.ink)
-            Text(link.state == .searching ? "正在同一个 Wi-Fi 里找服务器…" : link.state == .lost ? "断线了，正在重连…" : "正在连接…").font(.system(size: 17, weight: .bold))
-            Button("换服务器") { step = .address }.font(.system(size: 14, weight: .semibold)).foregroundStyle(Flat.sub).frame(minHeight: 44)
+    private var tune: some View {
+        OptionsView(rules: link.room?.rules ?? RuleOptions.apply(to: .preset(variant)), online: true, action: "用这套") { r in
+            RuleOptions.save(r)
+            if link.room?.iAmHost == true { link.send(.retune(rules: r, handWash: Pref.handWash)) }
+            tuning = false
         }
+        .padding(.horizontal, -22).padding(.bottom, -16)
     }
     private var address: some View {
         VStack(spacing: 14) {
@@ -69,83 +137,12 @@ struct OnlinePanel: View {
             TextField("默认服务器", text: $host).font(.system(size: 24, weight: .bold)).multilineTextAlignment(.center).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                 .padding(.horizontal, 16).frame(width: 340, height: 56).background(RoundedRectangle(cornerRadius: 16).fill(Flat.card))
             HStack(spacing: 12) {
-                big("连接", Flat.ink) { use(host) }
-                big("找同一 Wi-Fi 的", Flat.card, fg: Flat.ink) { use(RoomLink.lan) }
+                Button { use(host) } label: { Text("连接").font(.system(size: 18, weight: .black)).frame(width: 170, height: 52) }.buttonStyle(FlatButtonStyle(fill: Flat.green, fg: .white, radius: 26))
+                Button { use(RoomLink.lan) } label: { Text("找同一 Wi-Fi 的").font(.system(size: 18, weight: .bold)).frame(width: 190, height: 52) }.buttonStyle(FlatButtonStyle(fill: Flat.card, radius: 26))
             }
         }
     }
-    private func use(_ h: String) { RoomLink.savedHost = h; link.disconnect(); step = .menu; link.connect() }
-
-    // MARK: 菜单
-
-    @ViewBuilder private var menu: some View {
-        switch step {
-        case .create, .match:
-            VStack(spacing: 14) {
-                ScrollView(.vertical, showsIndicators: false) {
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
-                        ForEach(RuleSet.allPresets, id: \.variant) { r in
-                            let on = r.variant == variant
-                            Button { variant = r.variant } label: { Text(r.variant.short).font(.system(size: 15, weight: .bold)).frame(maxWidth: .infinity, minHeight: 46) }
-                                .buttonStyle(FlatButtonStyle(fill: on ? PlayPanel.color(r.variant) : Flat.card, fg: on ? .white : Flat.ink))
-                                .accessibilityAddTraits(on ? .isSelected : [])
-                        }
-                    }
-                }
-                big(step == .create ? "开房" : "开始匹配", Flat.green) {
-                    link.notice = nil
-                    let r = RuleOptions.apply(to: .preset(variant))
-                    link.send(step == .create ? .create(rules: r, handWash: Pref.handWash) : .match(rules: r))
-                }
-            }
-        case .join: keypad
-        default:
-            HStack(spacing: 14) {
-                card("开一桌", "拿到房号，发给朋友", "plus", Flat.green) { step = .create }
-                card("输房号", "朋友已经开好了", "number", Flat.blue) { step = .join }
-                card("匹配", "跟别人凑一桌，人不够电脑补", "shuffle", Flat.ink) { step = .match }
-            }
-        }
-    }
-    private func card(_ t: String, _ sub: String, _ icon: String, _ c: Color, _ a: @escaping () -> Void) -> some View {
-        Button { link.notice = nil; a() } label: {
-            VStack(alignment: .leading, spacing: 4) {
-                Image(systemName: icon).font(.system(size: 26, weight: .heavy))
-                Spacer()
-                Text(t).font(.system(size: 26, weight: .black))
-                Text(sub).font(.system(size: 13, weight: .semibold)).opacity(0.92).multilineTextAlignment(.leading)
-            }
-            .padding(18).frame(maxWidth: .infinity, maxHeight: 190, alignment: .leading)
-        }
-        .buttonStyle(FlatButtonStyle(fill: c, fg: .white, radius: 22))
-    }
-    private func big(_ t: String, _ c: Color, fg: Color = .white, _ a: @escaping () -> Void) -> some View {
-        Button(action: a) { Text(t).font(.system(size: 18, weight: .black)).padding(.horizontal, 34).frame(minWidth: 170, minHeight: 52) }.buttonStyle(FlatButtonStyle(fill: c, fg: fg, radius: 26))
-    }
-    private var keypad: some View {
-        HStack(spacing: 34) {
-            VStack(spacing: 14) {
-                HStack(spacing: 7) {
-                    ForEach(0..<6, id: \.self) { i in
-                        Text(i < code.count ? String(Array(code)[i]) : " ").font(.system(size: 34, weight: .black)).monospacedDigit().frame(width: 44, height: 58)
-                            .background(RoundedRectangle(cornerRadius: 12).fill(Flat.card))
-                    }
-                }
-                .accessibilityElement(children: .ignore).accessibilityLabel("房号 \(code)")
-                Text("朋友开房后会看到 6 位房号").font(.system(size: 13)).foregroundStyle(Flat.sub)
-            }
-            LazyVGrid(columns: Array(repeating: GridItem(.fixed(74), spacing: 8), count: 3), spacing: 8) {
-                ForEach(["1", "2", "3", "4", "5", "6", "7", "8", "9", "清空", "0", "删"], id: \.self) { k in
-                    Button {
-                        link.notice = nil
-                        if k == "清空" { code = "" } else if k == "删" { _ = code.popLast() } else if code.count < 6 { code += k; if code.count == 6 { link.send(.join(code: code)) } }
-                    } label: { Text(k).font(.system(size: k.first!.isNumber ? 22 : 15, weight: .bold)).frame(width: 74, height: 50) }
-                    .buttonStyle(FlatButtonStyle(fill: Flat.card, radius: 14))
-                }
-            }
-            .frame(width: 240)
-        }
-    }
+    private func use(_ h: String) { RoomLink.savedHost = h; link.disconnect(); changing = false; link.connect() }
     private var matching: some View {
         VStack(spacing: 14) {
             ProgressView().controlSize(.large).tint(Flat.ink)
@@ -153,44 +150,76 @@ struct OnlinePanel: View {
             Text("现在有 \(link.matching?.waiting ?? 1) 个人。\(link.matching?.seconds ?? 15) 秒内凑不齐，就由电脑补位").font(.system(size: 14)).foregroundStyle(Flat.sub)
         }
     }
+}
 
-    // MARK: 房间
-
-    private func room(_ r: RoomInfo) -> some View {
-        VStack(spacing: 16) {
-            HStack(spacing: 18) {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("房号").font(.system(size: 13, weight: .semibold)).foregroundStyle(Flat.sub)
-                    Text(r.code).font(.system(size: 50, weight: .black)).monospacedDigit().tracking(4).textSelection(.enabled)
+/// 房间：房号、四个座位、选人物、开打。
+struct RoomView: View {
+    let link: RoomLink
+    let room: RoomInfo
+    var onTune: () -> Void
+    var onLeave: () -> Void
+    private func look(_ i: Int) -> Guise? { i == 0 ? link.look : room.seats[i].look.flatMap(Guise.init(wire:)) }
+    var body: some View {
+        let taken = Set((1..<4).compactMap { room.seats[$0].empty ? nil : look($0)?.who })
+        VStack(spacing: 11) {
+            HStack(spacing: 14) {
+                VStack(alignment: .leading, spacing: -2) {
+                    Text("房号").font(.system(size: 12, weight: .semibold)).foregroundStyle(Flat.sub)
+                    Text(room.code).font(.system(size: 38, weight: .black)).monospacedDigit().tracking(3)
                 }
-                Spacer()
-                ShareLink(item: "来打\(r.rules.variant.short)！三个敌人房号 \(r.code)。打开游戏，点“好友同桌”→“输房号”就能坐下。") {
-                    Label("发给朋友", systemImage: "square.and.arrow.up").font(.system(size: 16, weight: .bold)).padding(.horizontal, 20).frame(height: 50)
+                .accessibilityElement(children: .combine)
+                ShareLink(item: "来打\(room.rules.variant.short)！三个敌人房号 \(room.code)。打开游戏，点“好友同桌”，复制这条再点“粘贴”就能坐下。") {
+                    Label("发给朋友", systemImage: "square.and.arrow.up").font(.system(size: 15, weight: .bold)).padding(.horizontal, 16).frame(height: 44)
                 }
-                .buttonStyle(FlatButtonStyle(fill: Flat.card, radius: 25))
+                .buttonStyle(FlatButtonStyle(fill: Flat.blue, fg: .white, radius: 22))
+                Spacer(minLength: 0)
+                ForEach(0..<4, id: \.self) { i in chair(i) }
             }
-            HStack(spacing: 12) {
-                ForEach(0..<4, id: \.self) { i in
-                    let s = r.seats[i]
-                    VStack(spacing: 6) {
-                        if i == 0 { Portrait(size: 62) } else if s.empty {
-                            Image(systemName: "plus").font(.system(size: 20, weight: .bold)).foregroundStyle(Flat.ink.opacity(0.35)).frame(width: 62, height: 62)
-                                .background(Circle().strokeBorder(Flat.ink.opacity(0.22), style: StrokeStyle(lineWidth: 2, dash: [5, 5])))
-                        } else { Text(String(s.name.prefix(1))).font(.system(size: 28, weight: .black)).foregroundStyle(.white).frame(width: 62, height: 62).background(Circle().fill([Flat.blue, Flat.green, Flat.green, Flat.ink][i])) }
-                        Text(s.empty ? "空位" : s.name).font(.system(size: 14, weight: .bold)).foregroundStyle(s.empty ? Flat.sub : Flat.ink).lineLimit(1)
+            VStack(alignment: .leading, spacing: 7) {
+                HStack { Text("你用谁上桌").font(.system(size: 15, weight: .heavy)); Spacer(); Text("同桌已经选了的不能再选").font(.system(size: 12, weight: .medium)).foregroundStyle(Flat.sub) }
+                ScrollViewReader { r in
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(Persona.all) { p in
+                                let on = p.id == link.look.who, busy = taken.contains(p.id)
+                                Button { link.choose(p) } label: {
+                                    VStack(spacing: 0) {
+                                        PersonaFace(persona: p).frame(width: 78, height: 78).background(Color(red: 0.85, green: 0.89, blue: 0.88)).clipped()
+                                        Text(busy ? "有人了" : p.name).font(.system(size: 13, weight: .bold)).lineLimit(1).frame(height: 25)
+                                    }
+                                }
+                                .buttonStyle(FlatButtonStyle(fill: on ? Flat.green : Flat.paper, fg: on ? .white : Flat.ink, radius: 14)).clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                .disabled(busy).opacity(busy ? 0.42 : 1).id(p.id).accessibilityLabel(p.name + (busy ? "，有人选了" : "")).accessibilityAddTraits(on ? .isSelected : [])
+                            }
+                        }
                     }
-                    .frame(maxWidth: .infinity)
+                    .onAppear { r.scrollTo(link.look.who, anchor: .center) }
                 }
             }
-            .padding(.vertical, 14).background(RoundedRectangle(cornerRadius: 20).fill(Flat.card))
-            HStack {
-                Text("\(r.rules.variant.short) · \(r.handWash ? "手搓洗牌" : "自动洗牌")\(r.rules.scoring == .riichi ? "" : " · 底分 \(r.rules.baseScore)")").font(.system(size: 14, weight: .semibold)).foregroundStyle(Flat.sub)
-                Spacer()
-                if r.iAmHost {
-                    let n = r.seats.filter { !$0.empty }.count
-                    big(n == 4 ? "开打" : "开打（电脑补 \(4 - n) 个）", Flat.green) { link.send(.start) }
-                } else { Text("等房主开始").font(.system(size: 17, weight: .bold)) }
+            .padding(12).background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Flat.card))
+            HStack(spacing: 10) {
+                Button(action: onLeave) { Text("退房").font(.system(size: 15, weight: .bold)).padding(.horizontal, 20).frame(height: 50) }.buttonStyle(FlatButtonStyle(fill: Flat.card, radius: 25))
+                Text(room.rules.variant.short + " · " + room.rules.parameters.prefix(4).map { "\($0.0) \($0.1)" }.joined(separator: " · ") + (room.handWash ? " · 手搓" : "")).font(.system(size: 13, weight: .semibold)).foregroundStyle(Flat.sub).lineLimit(2)
+                if room.iAmHost { Button(action: onTune) { Text("改参数").font(.system(size: 14, weight: .black)).foregroundStyle(Flat.blue).frame(height: 44) }.buttonStyle(.plain) }
+                Spacer(minLength: 0)
+                if room.iAmHost {
+                    let n = room.seats.filter { !$0.empty }.count
+                    Button { link.send(.start) } label: { Text(n == 4 ? "开打" : "开打（电脑补 \(4 - n) 个）").font(.system(size: 18, weight: .black)).padding(.horizontal, 26).frame(height: 50) }.buttonStyle(FlatButtonStyle(fill: Flat.green, fg: .white, radius: 25))
+                } else { HStack(spacing: 8) { ProgressView().tint(Flat.ink); Text("等房主开始").font(.system(size: 16, weight: .bold)) } }
             }
         }
+    }
+    private func chair(_ i: Int) -> some View {
+        let s = room.seats[i], g = look(i)
+        return VStack(spacing: 3) {
+            ZStack {
+                if s.empty { Circle().strokeBorder(Flat.ink.opacity(0.25), style: StrokeStyle(lineWidth: 2, dash: [5, 5])); Image(systemName: "plus").font(.system(size: 15, weight: .bold)).foregroundStyle(Flat.ink.opacity(0.35)) }
+                else if let g { PersonaFace(persona: g.persona).scaleEffect(1.45, anchor: .init(x: 0.5, y: 0.30)).background(Flat.felt).clipShape(Circle()) }
+                else { Circle().fill(Flat.blue); Text(String(s.name.prefix(1))).font(.system(size: 20, weight: .black)).foregroundStyle(.white) }
+            }
+            .frame(width: 48, height: 48).opacity(s.empty || s.online ? 1 : 0.4)
+            Text(s.empty ? "空位" : s.online ? s.name : "掉线了").font(.system(size: 12, weight: .bold)).foregroundStyle(s.empty ? Flat.sub : Flat.ink).lineLimit(1)
+        }
+        .frame(width: 62).accessibilityElement(children: .combine)
     }
 }

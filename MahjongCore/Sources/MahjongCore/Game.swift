@@ -257,6 +257,9 @@ public final class MahjongGame: @unchecked Sendable {
     var readyTileID: Int?
     var firstChicken: (seat: Int, tile: Int, claimedBy: Int?)?
     var forbiddenAfterClaim: Set<TileKind> = []
+    /// 用系统的加密级随机源洗牌。种子只有 64 位，装不下一副牌的全部排列；正式对局都开这个，测试复现时才用种子。
+    public var trueRandom = false
+    private var before: (scores: [Int], pot: Int)?
 
     public init(rules: RuleSet, seed: UInt64, names: [String], dealer: Int = 0) {
         self.rules = rules
@@ -315,8 +318,13 @@ public final class MahjongGame: @unchecked Sendable {
         firstChicken = nil
         forbiddenAfterClaim = []
 
+        before = (players.map(\.score), pot)
         var tiles = rules.tileSet.makeTiles()
-        tiles.shuffle(using: &rng)
+        if trueRandom {
+            var os = SystemRandomNumberGenerator()
+            tiles.shuffle(using: &os)
+            rng = SeededRandom(seed: os.next())                 // 骰子和补牌也换一套
+        } else { tiles.shuffle(using: &rng) }
         wall = Wall(tiles: tiles, reserved: rules.deadWallSize)
         dice = [rng.dice(), rng.dice()]
         wildKind = rules.effectiveWildcard(flipped: nil)
@@ -1112,6 +1120,12 @@ public final class MahjongGame: @unchecked Sendable {
     /// 重新搅乱随机源：每局开始前由外部给一个系统级真随机种子，上一局的牌推不出下一局。
     public func reseed(_ seed: UInt64) { rng = SeededRandom(seed: seed ^ rng.next()) }
 
+    /// 大家同意重洗：这一局作废，分数退回开局前，庄家不变，重新洗牌发牌。
+    public func redeal() -> [GameEvent] {
+        if let b = before { for s in 0..<4 { players[s].score = b.scores[s] }; pot = b.pot }
+        handNumber -= 1
+        return startHand()
+    }
     public func startNextHand() -> [GameEvent] {
         if case .handOver(let r) = pending { dealer = r.nextDealer }
         return startHand()

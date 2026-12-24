@@ -8,6 +8,9 @@ struct HUDView: View {
     var onExit: () -> Void
     var onSettings: () -> Void
     @AppStorage("showWaits") private var showWaits = true
+    @State private var picking = false
+    @State private var leaving = false
+    var onAgain: () -> Void = {}
 
     private let gold = Color(red: 0.96, green: 0.78, blue: 0.42)
 
@@ -18,18 +21,17 @@ struct HUDView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     .padding(.top, 8)
 
-                TimelineView(.periodic(from: .now, by: 1.0 / 15)) { _ in        // 镜头、人物在动，名牌跟着走
+                TimelineView(.animation(minimumInterval: 1.0 / 60, paused: controller.scene.cameraMode.isFirstPerson)) { _ in        // 镜头在动，名牌一帧不落地跟着；第一人称时名牌不动，停掉省电
                     ZStack {
                         ForEach(0..<4, id: \.self) { s in
-                            badge(seat: s)
-                                .position(badgePosition(s, geo.size))
+                            if !(controller.scene.cameraMode == .free && s != 0 && controller.scene.badgeAnchor(s, aspect: 2) == nil) { badge(seat: s).position(badgePosition(s, geo.size)) }
                         }
                     }
                 }
 
                 ForEach(controller.callouts) { c in
                     Text(c.text)
-                        .font(.system(size: c.big ? 54 : 26, weight: .black, design: .serif))
+                        .font(.system(size: c.big ? 54 : 26, weight: .black))
                         .foregroundStyle(LinearGradient(colors: [Color(red: 1, green: 0.92, blue: 0.6), Color(red: 1, green: 0.55, blue: 0.15)],
                                                         startPoint: .top, endPoint: .bottom))
                         .shadow(color: .black.opacity(0.8), radius: 6, y: 3)
@@ -46,18 +48,35 @@ struct HUDView: View {
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
 
+                ForEach(controller.bubbles) { b in
+                    Text(b.icon).font(.system(size: 46)).shadow(color: .black.opacity(0.5), radius: 5, y: 2)
+                        .position(bubblePosition(b.seat, geo.size))
+                        .transition(.scale(scale: 0.2, anchor: .bottom).combined(with: .opacity)).allowsHitTesting(false)
+                }
+
+                ForEach(Array(controller.speech.keys).sorted(), id: \.self) { s in
+                    if let t = controller.speech[s], !controller.chatOpen {
+                        Text(t).font(.system(size: 14, weight: .bold)).foregroundStyle(Flat.ink).lineLimit(2).multilineTextAlignment(.center).padding(.horizontal, 12).padding(.vertical, 7)
+                            .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(.white)).frame(maxWidth: 190)
+                            .position(speechPosition(s, geo.size)).transition(.scale(scale: 0.6).combined(with: .opacity)).allowsHitTesting(false)
+                    }
+                }
+
+                if picking { emotePad.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(.top, 58).padding(.trailing, 18).transition(.scale(scale: 0.9, anchor: .topTrailing).combined(with: .opacity)) }
+
                 if let hint = controller.hint {
                     Text(hint)
-                        .font(.system(size: 15, weight: .semibold, design: .serif))
+                        .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 16).padding(.vertical, 8)
                         .background(Capsule().fill(.black.opacity(0.55)))
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                        .padding(.top, 84)
+                        // 自由视角里名牌会浮在上面，提示放到下边
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: controller.scene.cameraMode == .free ? .bottom : .top)
+                        .padding(controller.scene.cameraMode == .free ? .bottom : .top, controller.scene.cameraMode == .free ? 30 : 84)
                 }
                 if let dice = controller.diceText {
                     Text("骰子 \(dice)")
-                        .font(.system(size: 20, weight: .bold, design: .serif))
+                        .font(.system(size: 20, weight: .bold))
                         .foregroundStyle(gold)
                         .padding(10)
                         .background(RoundedRectangle(cornerRadius: 10).fill(.black.opacity(0.55)))
@@ -87,92 +106,136 @@ struct HUDView: View {
 
                 if let h = controller.horseShow { horseView(h).transition(.scale.combined(with: .opacity)) }
 
-                if case .handOver(let result) = controller.phase {
-                    SettlementView(controller: controller, result: result, onExit: onExit)
-                        .transition(.opacity)
+                if case .handOver(let result) = controller.phase { SettlementView(controller: controller, result: result, onExit: { leaving = true }).transition(.opacity) }
+                if case .matchOver(let l, let why) = controller.phase { MatchOverView(controller: controller, log: l, reason: why, onHome: onExit, onAgain: onAgain).transition(.opacity) }
+
+                if controller.chatOpen {
+                    ChatPanel(controller: controller).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).padding(.top, 60).padding(.leading, 14)      // 靠左：右下角是出牌、胡牌的按钮，不能挡
+                        .transition(.move(edge: .leading).combined(with: .opacity))
                 }
+                if let b = controller.ballot { BallotView(ballot: b, names: controller.names, onVote: controller.vote).transition(.opacity) }
+                if let t = controller.toast {
+                    Text(t).font(.system(size: 15, weight: .bold)).foregroundStyle(Flat.ink).padding(.horizontal, 18).frame(height: 40).background(Capsule().fill(Paint.lamp))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).padding(.top, 66).transition(.move(edge: .top).combined(with: .opacity)).allowsHitTesting(false)
+                }
+                if leaving { LeaveConfirm(online: controller.link != nil, onStay: { leaving = false }, onLeave: { leaving = false; onExit() }).transition(.opacity) }
 
             }
             .animation(.spring(duration: 0.35), value: controller.callouts)
             .animation(.easeOut(duration: 0.5), value: controller.floats)
+            .animation(.spring(duration: 0.4, bounce: 0.45), value: controller.bubbles)
+            .animation(.spring(duration: 0.25), value: picking)
+            .animation(.easeOut(duration: 0.18), value: leaving)
+            .animation(.easeOut(duration: 0.22), value: controller.chatOpen)
+            .animation(.easeOut(duration: 0.22), value: controller.ballot)
+            .animation(.easeOut(duration: 0.22), value: controller.toast)
+            .animation(.spring(duration: 0.3), value: controller.speech)
         }
+    }
+
+    private func bubblePosition(_ seat: Int, _ size: CGSize) -> CGPoint {
+        let p = badgePosition(seat, size)
+        return CGPoint(x: p.x + (p.x > size.width * 0.6 ? -78 : 78), y: p.y)
+    }
+    private func speechPosition(_ seat: Int, _ size: CGSize) -> CGPoint {
+        let p = badgePosition(seat, size)
+        return CGPoint(x: min(size.width - 100, max(100, p.x)), y: min(size.height - 30, p.y + 46))
+    }
+    /// 表情盘：点一个就做。
+    private var emotePad: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.fixed(52), spacing: 4), count: 6), spacing: 4) {
+            ForEach(Emote.all) { e in
+                Button { controller.emote(e); picking = false } label: {
+                    VStack(spacing: 0) { Text(e.icon).font(.system(size: 27)); Text(e.name).font(.system(size: 11, weight: .bold)) }.frame(width: 52, height: 52).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).accessibilityLabel("表情：\(e.name)")
+            }
+        }
+        .frame(width: 332).padding(8).foregroundStyle(.white)
+        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(.black.opacity(0.62)))
     }
 
     // MARK: 顶栏
 
     var topBar: some View {
-        HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(controller.rules.name).font(.system(size: 15, weight: .bold, design: .serif))
-                HStack(spacing: 8) {
-                    Text("第 \(controller.handNumber) 局")
-                    if [.cantonese, .riichi].contains(controller.rules.scoring) {
-                        Text("\(controller.roundWind.name.prefix(1))风圈")
-                    }
+        HStack(alignment: .top, spacing: 8) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(controller.rules.variant.short).font(.system(size: 16, weight: .black))
+                HStack(spacing: 7) {
+                    Text(controller.rounds > 0 ? "\(controller.handNumber)/\(controller.rounds) 局" : "第 \(controller.handNumber) 局")
+                    if [.cantonese, .riichi].contains(controller.rules.scoring) { Text("\(controller.roundWind.name.prefix(1))风圈") }
                     Text("余 \(max(0, controller.wallRemaining)) 张")
+                    if let ms = controller.link?.delay { Text("\(ms) 毫秒").foregroundStyle(ms < 90 ? Color(red: 0.6, green: 0.95, blue: 0.7) : ms < 220 ? Paint.lamp : Color(red: 1, green: 0.6, blue: 0.55)) }
                 }
-                .font(.system(size: 12, design: .serif))
-                .foregroundStyle(.white.opacity(0.75))
+                .font(.system(size: 12, weight: .semibold)).monospacedDigit().foregroundStyle(.white.opacity(0.86))
             }
-            .padding(.horizontal, 12).padding(.vertical, 6)
-            .background(RoundedRectangle(cornerRadius: 10).fill(.black.opacity(0.45)))
+            .padding(.horizontal, 14).frame(height: 46).background(chip)
             if let first = controller.keyTiles.first {
-                HStack(spacing: 4) {
-                    Text(first.label).font(.system(size: 12, weight: .bold))
-                    ForEach(controller.keyTiles) { k in
-                        Image(uiImage: TileFaceRenderer.uiImage(k.kind)).resizable().frame(width: 23, height: 31).clipShape(RoundedRectangle(cornerRadius: 3))
-                    }
+                HStack(spacing: 5) {
+                    Text(first.label).font(.system(size: 13, weight: .bold))
+                    ForEach(controller.keyTiles) { k in Image(uiImage: TileFaceRenderer.uiImage(k.kind)).resizable().frame(width: 25, height: 34).clipShape(RoundedRectangle(cornerRadius: 4)) }
                 }
-                .padding(.horizontal, 8).padding(.vertical, 4)
-                .background(RoundedRectangle(cornerRadius: 10).fill(.black.opacity(0.45)))
+                .padding(.horizontal, 10).frame(height: 46).background(chip)
                 .accessibilityElement(children: .ignore).accessibilityLabel(controller.keyTiles.map { "\($0.label)\($0.kind.name)" }.joined(separator: "，"))
             }
-            Spacer()
-            Menu {
-                ForEach(CameraMode.menuOrder) { m in
-                    Button(m.title + (m == .free ? "（拖动旋转、双指缩放）" : "")) { controller.setCamera(m) }
-                }
-            } label: {
-                pill("视角", systemImage: "video.fill")
-            }
-            Button { controller.setAutoPlay(!controller.autoPlay) } label: {
-                pill(controller.autoPlay ? "托管中" : "托管", systemImage: controller.autoPlay ? "bolt.fill" : "bolt", active: controller.autoPlay)
-            }
-            if controller.link != nil {
+            Spacer(minLength: 0)
+            HStack(spacing: 2) {
                 Menu {
-                    ForEach(["c_hurry1", "c_hurry2", "c_good1", "c_good2", "c_bad1", "c_lose1", "c_win1"], id: \.self) { k in
-                        Button(VoiceLine.table[k]?.zh ?? k) { controller.shout(k) }
-                    }
-                } label: { pill("说话", systemImage: "bubble.left.fill") }
+                    ForEach(CameraMode.menuOrder) { m in Button(m.title) { controller.setCamera(m) } }
+                } label: { tool("视角", "video.fill") }
+                Button { controller.setAutoPlay(!controller.autoPlay) } label: { tool(controller.autoPlay ? "托管中" : "托管", controller.autoPlay ? "bolt.fill" : "bolt", on: controller.autoPlay) }
+                Button { picking.toggle(); controller.chatOpen = false } label: { tool("表情", "face.smiling.inverse", on: picking) }
+                Button { controller.chatOpen.toggle(); picking = false } label: {
+                    tool("聊天", "bubble.left.fill", on: controller.chatOpen)
+                        .overlay(alignment: .topTrailing) { if controller.unread > 0 { Text("\(min(99, controller.unread))").font(.system(size: 11, weight: .black)).foregroundStyle(.white).padding(.horizontal, 5).frame(minWidth: 17, minHeight: 17).background(Capsule().fill(Flat.red)).offset(x: -2, y: 1) } }
+                }
+                Button { controller.drink() } label: { tool("喝水", "cup.and.saucer.fill", on: controller.sipping) }.disabled(controller.sipping)
+                Menu {
+                    Button("提议重新洗牌", systemImage: "arrow.triangle.2.circlepath") { controller.propose(.redeal) }
+                    Button("设置", systemImage: "gearshape") { onSettings() }
+                    Button("离桌", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) { leaving = true }
+                } label: { tool("更多", "ellipsis") }
             }
-            Button(action: onSettings) { pill("设置", systemImage: "gearshape.fill") }
-            Button(action: onExit) { pill("离桌", systemImage: "rectangle.portrait.and.arrow.right") }
+            .padding(.horizontal, 4).background(chip)
         }
-        .padding(.horizontal, 18)
+        .padding(.horizontal, 14)
         .foregroundStyle(.white)
     }
+    private var chip: some View { RoundedRectangle(cornerRadius: 23, style: .continuous).fill(.black.opacity(0.46)) }
 
-    func pill(_ text: String, systemImage: String, active: Bool = false) -> some View {
-        // 只有托管带字（要看得出开没开），别的用图标，给名牌让地方
-        Group { if text.hasPrefix("托管") { Label(text, systemImage: systemImage) } else { Image(systemName: systemImage).frame(width: 20) } }
-            .font(.system(size: text.hasPrefix("托管") ? 13 : 15, weight: .semibold))
-            .frame(minHeight: 20)
-            .padding(.horizontal, 12).padding(.vertical, 9)
-            .background(Capsule().fill(active ? gold.opacity(0.85) : Color.black.opacity(0.45)))
-            .foregroundStyle(active ? .black : .white)
-            .accessibilityLabel(text)
+    /// 图标下面带字，一眼知道是什么。
+    func tool(_ text: String, _ icon: String, on: Bool = false) -> some View {
+        VStack(spacing: 1) {
+            Image(systemName: icon).font(.system(size: 16, weight: .bold)).frame(height: 20)
+            Text(text).font(.system(size: 10, weight: .bold))
+        }
+        .foregroundStyle(on ? Paint.lamp : .white).frame(width: 45, height: 46).contentShape(Rectangle())
+        .accessibilityElement(children: .ignore).accessibilityLabel(text).accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
     }
 
     // MARK: 座位信息
 
+    /// 跟着人走的名牌。几个人叠在一条线上时，远的在上，近的往下让，不互相压着。
     func badgePosition(_ seat: Int, _ size: CGSize) -> CGPoint {
-        if seat != 0, let a = controller.scene.badgeAnchor(seat, aspect: Float(size.width / max(1, size.height))) {
+        let aspect = Float(size.width / max(1, size.height))
+        func raw(_ s: Int) -> CGPoint? {
+            guard s != 0, let a = controller.scene.badgeAnchor(s, aspect: aspect) else { return nil }
             return CGPoint(x: min(size.width - 70, max(70, CGFloat(a.x) * size.width)), y: min(size.height - 40, max(80, CGFloat(a.y) * size.height)))
+        }
+        if seat != 0, raw(seat) != nil {
+            var placed: [CGPoint] = controller.scene.cameraMode == .free ? [CGPoint(x: 86, y: size.height * 0.60)] : []
+            let far = (1...3).compactMap { s in controller.scene.badgeAnchor(s, aspect: aspect).map { (s, $0.y) } }.sorted { $0.1 < $1.1 }      // 屏幕上越高的人越远
+            for (s, _) in far {
+                guard var p = raw(s) else { continue }
+                for _ in 0..<3 { for q in placed where abs(q.x - p.x) < 128 && abs(q.y - p.y) < 52 { p.y = q.y + 52 } }
+                if s == seat { return p }
+                placed.append(p)
+            }
         }
         switch seat {
         case 0: return CGPoint(x: 86, y: size.height * 0.60)
         case 1: return CGPoint(x: size.width - 86, y: size.height * 0.36)
-        case 2: return CGPoint(x: size.width * (controller.scene.cameraMode == .lookUp ? 0.425 : 0.5), y: 34)
+        case 2: return CGPoint(x: size.width * 0.485, y: 34)
         default: return CGPoint(x: 86, y: size.height * 0.36)
         }
     }
@@ -193,48 +256,29 @@ struct HUDView: View {
     }
 
     func badge(seat s: Int) -> some View {
-        let windNames = ["东", "南", "西", "北"]
-        let wind = windNames[(s - controller.dealer + 4) % 4]
-        let isTurn = controller.turnSeat == s
-        return VStack(spacing: 3) {
-            HStack(spacing: 5) {
-                Text(wind)
-                    .font(.system(size: 12, weight: .black, design: .serif))
-                    .frame(width: 20, height: 20)
-                    .background(Circle().fill(s == controller.dealer ? Color(red: 0.8, green: 0.15, blue: 0.1) : Color.white.opacity(0.18)))
-                Text(controller.names[s]).font(.system(size: 14, weight: .bold, design: .serif))
-                if s == controller.dealer {
-                    Text("庄").font(.system(size: 11, weight: .black)).foregroundStyle(.black)
-                        .padding(.horizontal, 4).background(RoundedRectangle(cornerRadius: 3).fill(gold))
+        let wind = ["东", "南", "西", "北"][(s - controller.dealer + 4) % 4], turn = controller.turnSeat == s
+        return HStack(spacing: 8) {
+            PersonaFace(persona: controller.scene.looks[s].persona).scaleEffect(1.45, anchor: .init(x: 0.5, y: 0.30)).frame(width: 38, height: 38).background(Flat.felt).clipShape(Circle())
+                .overlay(Circle().strokeBorder(turn ? Paint.lamp : .white.opacity(0.35), lineWidth: turn ? 3 : 1))
+                .overlay(alignment: .bottomTrailing) {
+                    Text(wind).font(.system(size: 10, weight: .black)).foregroundStyle(.white).frame(width: 17, height: 17).background(Circle().fill(s == controller.dealer ? Flat.red : Color(white: 0.2))).offset(x: 4, y: 3)
                 }
-            }
-            HStack(spacing: 6) {
-                Text("\(controller.scores[s])")
-                    .font(.system(size: 13, weight: .semibold, design: .rounded))
-                    .foregroundStyle(gold)
-                if let m = controller.missingSuits[s] {
-                    Text("缺\(m.name)").font(.system(size: 11, weight: .bold)).padding(.horizontal, 5)
-                        .background(Capsule().fill(Color(red: 0.6, green: 0.1, blue: 0.1)))
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 4) {
+                    Text(controller.names[s]).font(.system(size: 13, weight: .heavy)).lineLimit(1)
+                    if let m = controller.missingSuits[s] { tag("缺\(m.name)", Flat.red) }
+                    if controller.readySeats.contains(s) { tag(controller.readyWord, Flat.red) }
+                    if controller.wonSeats.contains(s), controller.rules.bloodBattle { tag("已胡", Color(red: 0.72, green: 0.46, blue: 0.05)) }
                 }
-                if controller.readySeats.contains(s) {
-                    Text(controller.readyWord).font(.system(size: 11, weight: .bold)).padding(.horizontal, 5)
-                        .background(Capsule().fill(Paint.red))
-                }
-                if controller.wonSeats.contains(s) && controller.rules.bloodBattle {
-                    Text("已胡").font(.system(size: 11, weight: .bold)).padding(.horizontal, 5)
-                        .background(Capsule().fill(Color(red: 0.75, green: 0.5, blue: 0.1)))
-                }
+                Text("\(controller.scores[s])").font(.system(size: 14, weight: .black)).monospacedDigit().foregroundStyle(Paint.lamp)
             }
         }
         .foregroundStyle(.white)
-        .padding(.horizontal, 10).padding(.vertical, 6)
-        .background(
-            RoundedRectangle(cornerRadius: 10)
-                .fill(.black.opacity(0.5))
-                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(isTurn ? gold : .clear, lineWidth: 2))
-                .shadow(color: isTurn ? gold.opacity(0.6) : .clear, radius: 8)
-        )
+        .padding(.leading, 5).padding(.trailing, 13).frame(height: 48)
+        .background(Capsule().fill(.black.opacity(0.52)))
+        .accessibilityElement(children: .ignore).accessibilityLabel("\(controller.names[s])，\(wind)家，\(controller.scores[s]) 分\(turn ? "，轮到他" : "")")
     }
+    private func tag(_ t: String, _ c: Color) -> some View { Text(t).font(.system(size: 10, weight: .black)).padding(.horizontal, 5).frame(height: 15).background(Capsule().fill(c)) }
 
     // MARK: 操作按钮
 
@@ -256,7 +300,7 @@ struct HUDView: View {
                 }
                 if controller.selectedTileID != nil {
                     Text("再点一次打出")
-                        .font(.system(size: 13, design: .serif))
+                        .font(.system(size: 13))
                         .foregroundStyle(.white.opacity(0.8))
                         .padding(8)
                         .background(Capsule().fill(.black.opacity(0.4)))
@@ -285,13 +329,13 @@ struct HUDView: View {
         case .exchange:
             HStack(spacing: 12) {
                 Text("已选 \(controller.exchangeSelection.count)/3")
-                    .font(.system(size: 14, weight: .semibold, design: .serif)).foregroundStyle(.white)
+                    .font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
                 actionButton("换", sub: "确认", color: Paint.red) { controller.confirmExchange() }
                     .opacity(controller.exchangeSelection.count == 3 ? 1 : 0.5)
             }
         case .missingSuit(let suggested):
             HStack(spacing: 12) {
-                Text("定缺").font(.system(size: 16, weight: .bold, design: .serif)).foregroundStyle(.white)
+                Text("定缺").font(.system(size: 16, weight: .bold)).foregroundStyle(.white)
                 ForEach(controller.rules.tileSet.suitsPresent, id: \.self) { s in
                     actionButton(s.name, sub: s == suggested ? "推荐" : nil,
                                  color: s == suggested ? Paint.red : Paint.ink) {
@@ -318,7 +362,7 @@ struct HUDView: View {
 
     func horseView(_ h: HorseShow) -> some View {
         VStack(spacing: 10) {
-            Text("\(controller.names[h.seat]) \(controller.rules.scoring == .changsha ? "扎鸟" : "抓马")").font(.system(size: 18, weight: .heavy, design: .serif)).foregroundStyle(gold)
+            Text("\(controller.names[h.seat]) \(controller.rules.scoring == .changsha ? "扎鸟" : "抓马")").font(.system(size: 18, weight: .heavy)).foregroundStyle(gold)
             HStack(spacing: 8) {
                 ForEach(0..<h.total, id: \.self) { i in
                     if i < h.tiles.count {
@@ -333,7 +377,7 @@ struct HUDView: View {
                     }
                 }
             }
-            Text(h.summary ?? " ").font(.system(size: 15, weight: .bold, design: .serif)).foregroundStyle(.white)
+            Text(h.summary ?? " ").font(.system(size: 15, weight: .bold)).foregroundStyle(.white)
         }
         .padding(.horizontal, 22).padding(.vertical, 14)
         .background(RoundedRectangle(cornerRadius: 16).fill(.black.opacity(0.72)))
@@ -351,7 +395,7 @@ struct HUDView: View {
             let waits = showWaits ? controller.humanWaits : []
             if !waits.isEmpty {
                 HStack(spacing: 4) {
-                    Text("听").font(.system(size: 13, weight: .bold, design: .serif)).foregroundStyle(gold)
+                    Text("听").font(.system(size: 13, weight: .bold)).foregroundStyle(gold)
                     ForEach(waits, id: \.self) { k in
                         Image(uiImage: TileFaceRenderer.uiImage(k)).resizable().frame(width: 21, height: 28)
                             .clipShape(RoundedRectangle(cornerRadius: 3))

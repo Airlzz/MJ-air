@@ -162,6 +162,10 @@ public struct RuleSet: Codable, Sendable, Hashable {
 
     public var startingScore: Int = 1000
 
+    // 场次设置。可选，老版本的客户端发来的规则里没有也能读。
+    public var rounds: Int?
+    public var turnSeconds: Int?
+
     public init(variant: VariantID, name: String, region: String, summary: String,
                 tileSet: TileSetSpec, scoring: ScoringSystem) {
         self.variant = variant

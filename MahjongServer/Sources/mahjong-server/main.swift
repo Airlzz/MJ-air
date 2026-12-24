@@ -15,6 +15,7 @@ final class Connection {
     let c: NWConnection
     let hub: Hub
     var player: Player?
+    private var epoch = 0
     var closed = false
     var onClose: (() -> Void)?
     init(_ c: NWConnection, _ hub: Hub) { self.c = c; self.hub = hub }
@@ -49,7 +50,7 @@ final class Connection {
         guard !closed else { return }
         closed = true
         c.cancel()
-        if let p = player { hub.gone(p) }
+        if let p = player { hub.gone(p, epoch: epoch) }
         player = nil
         onClose?()
     }
@@ -73,6 +74,7 @@ final class Connection {
         if case .hello(let n, let v, let t, let ver) = m {
             guard player == nil else { return }
             player = hub.hello(name: n, voice: v, token: t, version: ver) { [weak self] in self?.send($0) }
+            epoch = player?.epoch ?? 0
             if player == nil { Task { try? await Task.sleep(for: .seconds(0.5)); self.close() } }
         } else if let p = player { hub.receive(m, from: p) }
     }

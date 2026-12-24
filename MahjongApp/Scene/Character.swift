@@ -266,7 +266,10 @@ final class Character {
 
     static func rotation(from a: SIMD3<Float>, to b: SIMD3<Float>) -> simd_quatf {
         let d = simd_dot(a, b)
-        if d > 0.9999 { return simd_quatf(angle: 0, axis: [0, 1, 0]) }
+        if d > 0.99995 {                                 // 很小的角也要转，不然慢动作会一格一格地跳
+            let v = simd_cross(a, b)
+            return simd_normalize(simd_quatf(ix: v.x / 2, iy: v.y / 2, iz: v.z / 2, r: 1))
+        }
         if d < -0.9999 { return simd_quatf(angle: .pi, axis: [1, 0, 0]) }
         return simd_quatf(from: a, to: b)
     }

@@ -62,11 +62,8 @@ final class TableScene {
     /// 河牌落下后的位置：真人随手一丢，落在哪就是哪，之后不再整理。
     var discardPlacement: [Int: Transform] = [:]
     private(set) var characters: [any TablePerson] = []
-    /// 写实人物模型，男女相错：本家（粉发女）、王叔（西装男）、李姐（彩发女）、阿强（大胡子）
-    /// 大胡子模型不放进公开仓库（来源授权不确定），没有这个文件时用自己生成的阿强
-    static let hasBeard = Bundle.main.url(forResource: "seat3_beard", withExtension: "usdz", subdirectory: "Characters") != nil
-        || Bundle.main.url(forResource: "seat3_beard", withExtension: "usdz") != nil
-    static let characterResources = ["seat0_pink", "seat1_suit", "seat2_yuki", hasBeard ? "seat3_beard" : "seat3_qiang"]
+    /// 每个座位现在的样子。单机是自己选的，联机时别人的由他们发过来。
+    private(set) var looks = (0..<4).map(Cast.look)
     var showcaseOn = false
     var signs: [Int: ModelEntity] = [:]
     var cover = 2
@@ -94,7 +91,7 @@ final class TableScene {
     var nextFidget: [TimeInterval] = [4, 6, 5, 7]
     var turnNow: Int?
     /// 环境光：房间的 HDR 全景。每个实体都要登记接收。
-    private let iblSource = Entity()
+    let iblSource = Entity()
     static let iblExponent: Float = 1.9
 
     func receiveLight(_ e: Entity) {
@@ -105,9 +102,14 @@ final class TableScene {
 
     // 相机
     private(set) var cameraMode: CameraMode = .seat
-    var orbitYaw: Float = 0.5
-    var orbitPitch: Float = 0.75
-    var orbitDistance: Float = 1.4
+    var free = FreeCam()
+    private(set) var roomTurnValue = 0
+    var roomTurn: Int { get { roomTurnValue } set { roomTurnValue = newValue } }
+    var waterCups: [Entity] = []
+    var drinking: Set<Int> = []
+    var patrolT: Float = 0, patrolN = 0, patrolBad = 0, patrolFast: Float = 0, patrolStep: Float = 0, patrolLast: SIMD3<Float>?
+    private static let patrolling = ProcessInfo.processInfo.environment["MJ_SPIN"] != nil
+    var lastDrink: [Double] = [-99, -99, -99, -99]
 
     // MARK: - 搭建
 
@@ -133,8 +135,10 @@ final class TableScene {
         root.addChild(camera)
         view.show(root, camera: camera)
         view.onFrame = { [weak self] dt in
+            func spent() -> Double { Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) / 1e9 }
+            let t0 = spent()
             self?.animator.update(dt)
-            self?.countFrame(dt)
+            self?.countFrame(dt, spent() - t0)
         }
         applyCamera(.seat, animated: false)
     }
@@ -142,12 +146,16 @@ final class TableScene {
     // 调试：每 10 秒打印帧率、最慢一帧、人物计算耗时
     var logFrames = false
     private var frames = 0, frameTime = 0.0, worst = 0.0, bodyCost = 0.0, slow = 0
-    private func countFrame(_ dt: TimeInterval) {
+    private var costly = 0.0
+    private func countFrame(_ dt: TimeInterval, _ cost: Double) {
         guard logFrames else { return }
+        costly = max(costly, cost)
+        if cost > 0.012 { debugLog(String(format: "MJ HITCH 这一帧算了 %.0f 毫秒", cost * 1000)) }
         frames += 1; frameTime += dt; worst = max(worst, dt)
         if dt > 1.0 / 45 { slow += 1 }
         if frameTime >= 10 {
             let heat = ["正常", "温热", "偏热", "过热"][min(3, ProcessInfo.processInfo.thermalState.rawValue)]
+            debugLog(String(format: "MJ 每帧计算最久 %.1f 毫秒，动作跳变 %d / %d", costly * 1000, RealCharacter.pops, RealCharacter.checked)); costly = 0
             debugLog(String(format: "MJ fps %.1f 画布 %.0fx%.0f worst %.0fms slow %d people %.2fms heat %@", Double(frames) / frameTime, view?.pixels.width ?? 0, view?.pixels.height ?? 0, worst * 1000, slow, bodyCost / Double(frames) * 1000, heat))
             frames = 0; frameTime = 0; worst = 0; bodyCost = 0; slow = 0
         }
@@ -173,11 +181,11 @@ final class TableScene {
 
         // 四位牌友入座
         // 四个人同时加载
-        let res = Self.characterResources
-        async let r0 = RealCharacter.load(seat: 0, resource: res[0], parent: root)
-        async let r1 = RealCharacter.load(seat: 1, resource: res[1], parent: root)
-        async let r2 = RealCharacter.load(seat: 2, resource: res[2], parent: root)
-        async let r3 = RealCharacter.load(seat: 3, resource: res[3], parent: root)
+        let res = looks
+        async let r0 = RealCharacter.load(seat: 0, look: res[0], parent: root)
+        async let r1 = RealCharacter.load(seat: 1, look: res[1], parent: root)
+        async let r2 = RealCharacter.load(seat: 2, look: res[2], parent: root)
+        async let r3 = RealCharacter.load(seat: 3, look: res[3], parent: root)
         let loaded = await [r0, r1, r2, r3]
         for s in 0..<4 {
             let fp = s == humanSeat && cameraMode.isFirstPerson
@@ -192,6 +200,8 @@ final class TableScene {
         root.addChild(sticks)
         setTable(hand: Pref.handWash)
         for c in characters { receiveLight(c.body) }
+        await wearOwnFace(humanSeat)
+        buildSideTables()
         var last = animator.time
         animator.every { [weak self] now in
             guard let self else { return false }
@@ -202,6 +212,7 @@ final class TableScene {
             for c in self.characters { c.update(dt: dt) }
             self.lounge?.after()
             if self.logFrames { self.bodyCost += CFAbsoluteTimeGetCurrent() - t0 }
+            if self.cameraMode == .free, !self.showcaseOn, Self.debugCamera == nil { if Self.patrolling { self.patrol(dt) }; self.flyFree(dt) }
             let fov = self.camera.camera.fieldOfViewInDegrees, goal = self.fitted(self.fovGoal)
             if abs(fov - goal) > 0.02 { self.camera.camera.fieldOfViewInDegrees = fov + (goal - fov) * min(1, dt * 4.5) }
             self.refreshFaces()
@@ -209,6 +220,36 @@ final class TableScene {
             return true
         }
     }
+
+    /// 换人、捏脸、换表情。人没变就只改脸，不重新载入。
+    func recast(_ seat: Int, _ l: Guise) async {
+        guard seat < characters.count else { return }
+        let old = looks[seat]
+        looks[seat] = l
+        if old.who == l.who { characters[seat].apply(l); if old.selfie != l.selfie { await wearOwnFace(seat) }; return }
+        guard let c = await RealCharacter.load(seat: seat, look: l, parent: root) else { looks[seat] = old; return }
+        guard looks[seat].who == l.who else { c.leave(); return }               // 载入时又换了别人
+        c.apply(looks[seat])
+        let before = characters[seat]
+        c.body.isEnabled = before.body.isEnabled
+        c.setFirstPerson(seat == humanSeat && lounge == nil && cameraMode.isFirstPerson)
+        for side in 0..<2 {
+            animator.stop(before.effectors[side])
+            c.effectors[side].position = before.effectors[side].position
+        }
+        receiveLight(c.body)
+        characters[seat] = c
+        before.leave()
+        lounge?.replaced(seat)
+        await wearOwnFace(seat)
+    }
+    private func wearOwnFace(_ seat: Int) async {
+        guard seat == humanSeat, seat < characters.count else { return }
+        let l = looks[seat], t = l.selfie ? await FaceSwap.texture(for: l.persona) : nil
+        if looks[seat].who == l.who { characters[seat].wearFace(t) }
+    }
+    /// 离开联机桌：别人的样子换回自己选的。
+    func restoreCast() async { for s in 0..<4 { let l = Cast.look(s); if looks[s] != l { await recast(s, l) } } }
 
     /// 换桌子。手搓桌没有骰子仓，骰子搁在桌面上。
     func setTable(hand: Bool) {
@@ -521,14 +562,26 @@ final class TableScene {
         for c in Array(sticks.children) { c.removeFromParent() }
         if handTable { await handShuffleAndBuild(wallTiles: wallTiles, dealer: dealer, dice: values); return }
         let onTable = entities.values.filter { $0.position.y > Dim.tableY - 0.05 }
+        for s in 0..<4 { settle(s) }
         if !onTable.isEmpty {
+            // 靠里的先进洞，外圈的等手推过来再走，散着往下掉
+            sweepIn(1.15)
+            await animator.wait(0.30)
             SoundEngine.shared.play(.pushTiles)
             for e in onTable {
-                var t = e.transform
-                t.translation = [t.translation.x * 0.25, Dim.tableY - 0.06, t.translation.z * 0.25]
-                animator.launch(e, to: t, duration: 0.55, ease: .easeInOut)
+                let p = e.position, far = simd_length(SIMD2(p.x, p.z)), late = Double(far) * 1.25 + .random(in: 0...0.16)
+                var mid = e.transform
+                mid.translation = [p.x * 0.30 + .random(in: -0.02...0.02), Dim.tableY + Dim.tileD / 2 + .random(in: 0...0.012), p.z * 0.30 + .random(in: -0.02...0.02)]
+                mid.rotation = simd_quatf(angle: .random(in: -1.6...1.6), axis: [0, 1, 0]) * e.orientation
+                animator.launch(e, to: mid, duration: 0.40 + Double(far) * 0.5, ease: .easeInOut, delay: late) { [weak self, weak e] in
+                    guard let self, let e else { return }
+                    var down = e.transform
+                    down.translation = [down.translation.x * 0.45, Dim.tableY - 0.07, down.translation.z * 0.45]
+                    down.rotation = simd_quatf(angle: .random(in: -0.8...0.8), axis: simd_normalize([.random(in: -1...1), 0.2, .random(in: -1...1)])) * e.orientation
+                    self.animator.launch(e, to: down, duration: 0.20, ease: .hit)
+                }
             }
-            await animator.wait(0.6)
+            await animator.wait(1.45)
         }
         for s in 0..<4 { settle(s) }
         seats = Array(repeating: SeatModel(), count: 4)
@@ -545,14 +598,15 @@ final class TableScene {
             tr.translation.y -= 0.06
             e.transform = tr
         }
-        await animator.wait(1.0)
+        await breather(onTable.isEmpty ? 3.0 : 3.6)
+        watch([0, Dim.tableY, 0], except: nil)
         // 四道墙依次升起
         for (i, t) in wallTiles.enumerated() {
             guard let e = entities[t.id], let tr = wallTransforms[t.id] else { continue }
-            let delay = Double(i / 2 % 18) * 0.012 + Double(i % 2) * 0.05
-            animator.launch(e, to: tr, duration: 0.7, ease: .easeOut, delay: delay)
+            let delay = Double(i / 2 % 18) * 0.010 + Double(i % 2) * 0.03
+            animator.launch(e, to: tr, duration: 0.85, ease: .easeInOut, delay: delay)
         }
-        await animator.wait(1.05)
+        await animator.wait(1.15)
     }
 
     func setWinds(dealer: Int) {
@@ -588,59 +642,138 @@ final class TableScene {
         if handTable { await throwDice(values, dealer: dealer, flick: flick); return }
         let saved = cameraMode
         let top = Dim.tableY
-        animator.launch(camera, to: Self.look(from: [0.05, top + 0.16, 0.24], at: [0, top + 0.01, -0.01]),
-                        duration: 0.9, ease: .easeInOut)
+        if saved != .free { animator.launch(camera, to: Self.look(from: [0.05, top + 0.16, 0.24], at: [0, top + 0.01, -0.01]),
+                        duration: 0.9, ease: .easeInOut) }
+        watch([0, top, 0], except: nil)
         if characters.count == 4 {
             let c = characters[dealer]
             settle(dealer)
             let button = c.world([0.0, top + 0.022, 0.07])
             c.lookTarget = button
-            await animator.move(c.effectors[1], to: Transform(translation: button + [0, 0.02, 0]), duration: 0.55, arc: 0.04, ease: .reach)
-            await animator.move(c.effectors[1], to: Transform(translation: button), duration: 0.12, ease: .easeOut)
+            c.setAim(button, side: 1)
+            c.setGrip(1, 0.24)
+            c.setRoll(1, 0.15)
+            await animator.move(c.effectors[1], to: Transform(translation: button + [0, 0.034, 0]), duration: 0.62, arc: 0.045, ease: .reach)
+            await animator.move(c.effectors[1], to: Transform(translation: button), duration: 0.10, ease: .hit)
             SoundEngine.shared.play(.button, seat: dealer)
-            animator.launch(c.effectors[1], to: Transform(translation: c.restPoint(1)), duration: 0.6, delay: 0.1)
+            animator.launch(c.effectors[1], to: Transform(translation: button + [0, 0.030, 0]), duration: 0.16, ease: .easeOut)
+            Task { [weak self] in await self?.animator.wait(0.22); self?.relax(dealer) }
             c.lookTarget = [0, top, 0]
         } else {
             await animator.wait(0.6)
         }
         SoundEngine.shared.play(.dice)
-        let start = animator.time
-        let duration: TimeInterval = 1.6
-        let spins: [SIMD3<Float>] = [simd_normalize([0.7, 1, 0.3]), simd_normalize([-0.4, 0.8, 0.9])]
-        let finals = values.enumerated().map { i, v in TileFactory.dieRotation(showing: v, yaw: Float.random(in: 0...6.28)) }
-        let restPos: [SIMD3<Float>] = [[Float.random(in: -0.02 ... -0.008), 0.008, Float.random(in: -0.01...0.012)],
-                                       [Float.random(in: 0.008...0.02), 0.008, Float.random(in: -0.012...0.01)]]
-        var done = false
+        // 底盘连着震几下，骰子在罩子里真的蹦、撞、滚，最后自己停稳
+        let roll = DiceRoll(from: dice.map { .init(p: $0.position, q: $0.orientation) }, velocity: [.zero, .zero], spin: [.zero, .zero], floor: 0, wall: .round(0.040),
+                            kicks: [(0.02, 1.0), (0.22, 0.95), (0.42, 0.9), (0.62, 0.8), (0.80, 0.55)], show: values)
+        await play(roll, speed: 0.80, quiet: true)
+        react(to: values, dealer: dealer)
+        await animator.wait(0.9)       // 让人看清点数
+        for c in characters { c.lookTarget = nil }
+        if cameraMode != .free { await animator.move(camera, to: cameraTransform(cameraMode), duration: 0.9, ease: .easeInOut) }
+    }
+
+    /// 照着算好的骰子轨迹放一遍。
+    func play(_ r: DiceRoll, speed: Float, quiet: Bool = false) async {
+        let t0 = animator.time
+        var next = 0
         await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+            var done = false
             animator.every { [weak self] now in
                 guard let self, !done else { return false }
-                let t = Float((now - start) / duration)
-                for (i, d) in self.dice.enumerated() {
-                    if t >= 1 {
-                        d.position = restPos[i]
-                        d.orientation = finals[i]
-                        continue
-                    }
-                    let decay = (1 - t) * (1 - t)
-                    let hop = abs(sin(t * 22 + Float(i))) * 0.018 * decay
-                    let ang = t * 9 + Float(i) * 2
-                    let r: Float = 0.016 * decay + 0.002
-                    d.position = restPos[i] + [cos(ang) * r, hop, sin(ang) * r]
-                    let spin = simd_quatf(angle: (1 - decay) * 40 + Float(i), axis: spins[i])
-                    let blend = max(0, (t - 0.75) / 0.25)
-                    d.orientation = simd_slerp(spin, finals[i], blend)
+                let t = Float(now - t0) * speed
+                for (i, d) in self.dice.enumerated() { let p = r.at(t, i); d.position = p.p; d.orientation = p.q }
+                while next < r.hits.count, r.hits[next].t <= t {
+                    if !quiet { SoundEngine.shared.play(.clack, seat: next % 2, volume: 0.12 + 0.62 * r.hits[next].loud) }
+                    next += 1
                 }
-                if t >= 1 {
-                    done = true
-                    cont.resume()
-                    return false
-                }
+                if t >= r.seconds { done = true; cont.resume(); return false }
                 return true
             }
         }
-        await animator.wait(0.9)       // 让人看清点数
-        for c in characters { c.lookTarget = nil }
-        await animator.move(camera, to: cameraTransform(saved), duration: 0.9, ease: .easeInOut)
+    }
+    /// 大家都看过来。眼睛先到，各人反应快慢不一样。
+    func watch(_ p: SIMD3<Float>, except seat: Int?) {
+        for (s, c) in characters.enumerated() where s != seat {
+            Task { [weak self] in
+                await self?.animator.wait(Double.random(in: 0.05...0.5))
+                c.lookTarget = p
+                c.setPosture(Float.random(in: 0.03...0.11), seconds: Float.random(in: 1.6...2.6))
+            }
+        }
+    }
+    /// 骰子停了：有人点头数数，有人往后靠，点数大的有人乐。
+    func react(to values: [Int], dealer: Int) {
+        for (s, c) in characters.enumerated() where s != humanSeat {
+            let k = Int.random(in: 0...3)
+            Task { [weak self] in
+                guard let a = self?.animator else { return }
+                await a.wait(Double.random(in: 0.05...0.45))
+                if k == 0 || s == dealer { for _ in 0..<2 { c.setNod(-0.10); await a.wait(0.17); c.setNod(0); await a.wait(0.16) } }
+                if k == 1 { c.setMood(0.6, seconds: 1.4) }
+                if k == 2 { c.setPosture(-0.08, seconds: 1.5) }
+            }
+        }
+    }
+
+    // MARK: - 等洗牌
+
+    /// 四个人把桌上的牌往中间的洞里推：两只手从两边拢过来，推到一半换个地方再来一把。
+    private func sweepIn(_ seconds: Double) {
+        let top = Dim.tableY
+        for s in 0..<characters.count {
+            let c = characters[s], late = Double.random(in: 0...0.18)
+            for side in 0..<2 {
+                let x: Float = side == 0 ? -1 : 1
+                c.setGrip(side, 0.10); c.setRoll(side, 0.55)
+                Task { [weak self] in
+                    guard let self else { return }
+                    func go(_ px: Float, _ z: Float, _ t: Double, _ arc: Float, _ e: Animator.Ease) async {
+                        await self.animator.move(c.effectors[side], to: Transform(translation: self.world(s, [x * px, 0.034, z], Self.upright).translation), duration: t, arc: arc, ease: e)
+                    }
+                    await self.animator.wait(late + (side == 0 ? 0 : 0.05))
+                    let wide = Float.random(in: 0.24...0.31)
+                    await go(wide, 0.37, 0.30, 0.03, .reach)
+                    await go(0.075, 0.19, seconds * 0.42, 0, .easeInOut)
+                    await go(wide * 0.62, 0.34, 0.24, 0.035, .reach)
+                    await go(0.06, 0.16, seconds * 0.34, 0, .easeInOut)
+                    self.relax(s, side: side)
+                }
+            }
+            c.lookTarget = [0, top, 0]
+        }
+    }
+
+    /// 机器哗啦哗啦洗着，人就歇着：两个人搭话，另外的伸懒腰、活动脖子、四处看。
+    private func breather(_ seconds: Double) async {
+        let others = (0..<characters.count).filter { $0 != humanSeat || !cameraMode.isFirstPerson }.shuffled()
+        guard others.count >= 2 else { await animator.wait(seconds); return }
+        let a = others[0], b = others[1], A = characters[a], B = characters[b], up = SIMD3<Float>(0, 0.05, 0)
+        for (k, s) in others.dropFirst(2).enumerated() {
+            let c = characters[s]
+            Task { [weak self] in
+                await self?.animator.wait(0.25 + Double(k) * 0.4 + .random(in: 0...0.4))
+                c.lookTarget = nil
+                c.setPosture(.random(in: -0.12 ... -0.04), seconds: Float(seconds) * 0.7)
+                if let self, Float.random(in: 0...1) < 0.4, self.animator.time - self.lastDrink[s] > 60 { await self.drinkWater(s) } else { c.performer?.bit() }
+            }
+        }
+        await animator.wait(0.25)
+        B.lookTarget = A.mouthPoint + up
+        await animator.wait(0.18)
+        A.lookTarget = B.mouthPoint + up
+        let say = Float(seconds) * 0.48
+        A.performer?.overlay(["gestic_talk_neutral_01", "gestic_talk_relaxed_01", "gestic_talk_neutral_02"].randomElement()!, from: .random(in: 1...15), seconds: say, fadeIn: 0.4, fadeOut: 0.6, weight: 0.85)
+        A.talk(say); A.setMood(0.4, seconds: say)
+        B.performer?.overlay("gestic_listen_accept_0\([1, 3].randomElement()!)", seconds: say, fadeIn: 0.5, fadeOut: 0.6, weight: 0.6)
+        await animator.wait(Double(say))
+        if Bool.random() {                                                      // 说完一起乐，或者对方回一句
+            for c in [A, B] { c.setMood(1, seconds: 1.4); c.performer?.overlay("gestic_laugh_low", from: .random(in: 0.3...1), seconds: 1.2, fadeIn: 0.3, fadeOut: 0.6, weight: 0.7) }
+        } else {
+            B.talk(1.0); B.setMood(0.5, seconds: 1.2)
+            B.performer?.overlay("gestic_talk_relaxed_01", from: .random(in: 1...15), seconds: 1.0, fadeIn: 0.3, fadeOut: 0.5, weight: 0.8)
+        }
+        await animator.wait(max(0.1, seconds - Double(say) - 0.43))
     }
 
     // MARK: - 出牌落点（动作在 Choreography.swift）
@@ -713,9 +846,7 @@ final class TableScene {
 
     // MARK: - 相机
 
-    /// 别家手牌立在离桌心 39 厘米处、背朝桌心。镜头横向不超过 34 厘米，就永远在牌的背面这一侧。
-    static let peek: Float = 0.34
-
+    /// 别人的牌不管从哪个角度看，牌面都是一片空白：没亮出来的牌根本不贴牌面（见 refreshFaces），所以镜头可以随便转。
     func cameraTransform(_ mode: CameraMode) -> Transform {
         if let d = Self.debugCamera { fovGoal = d.1; return d.0 }
         let top = Dim.tableY
@@ -732,17 +863,14 @@ final class TableScene {
         case .cinematic:
             return Self.look(from: [0.33, top + 0.62, 0.66], at: [-0.10, top, -0.04])
         case .free:
-            let p = SIMD3<Float>(sin(orbitYaw) * cos(orbitPitch), sin(orbitPitch), cos(orbitYaw) * cos(orbitPitch)) * orbitDistance
-            // 只能在自己这边和桌子正上方转，绕不到别人的牌前面去
-            let eye = simd_clamp(p + [0, top, 0], [-Self.peek, top + 0.25, -Self.peek], [Self.peek, 2.6, 0.72])
-            return Self.look(from: eye, at: [0, top, 0])
+            return camera.transform          // 由 flyFree 每帧推着走
         }
     }
 
     /// 牌友胸前在屏幕上的位置（0...1），名牌贴在那里，不挡脸。第一人称时返回 nil。
     func badgeAnchor(_ seat: Int, aspect: Float) -> SIMD2<Float>? {
         guard !cameraMode.isFirstPerson || Self.debugCamera != nil else { return nil }
-        return project(Self.seatRotation(seat).act([0, 0.90, 0.70]), aspect: aspect)
+        return project(Self.seatRotation(seat).act([0, cameraMode == .free ? 1.52 : 0.90, cameraMode == .free ? 0.80 : 0.70]), aspect: aspect)
     }
 
     /// 世界坐标 → 屏幕（0...1）。
@@ -776,13 +904,15 @@ final class TableScene {
 
     func applyCamera(_ mode: CameraMode, animated: Bool = true) {
         if mode == .free && cameraMode != .free {
-            // 从当前位置平滑切到自由视角
-            let p = camera.position - [0, Dim.tableY, 0]
-            orbitDistance = max(0.6, min(3.0, simd_length(p)))
-            orbitPitch = asin(max(-1, min(1, p.y / orbitDistance)))
-            orbitYaw = atan2(p.x, p.z)
+            animator.stop(camera)
+            startFree()
         }
+        if mode != .free, cameraMode == .free { clearFade() }
         cameraMode = mode
+        if mode == .free {                         // 转着看的时候，自己也是桌上的一个人
+            if humanSeat < characters.count { characters[humanSeat].setFirstPerson(false) }
+            return
+        }
         if humanSeat < characters.count {          // 牌局里哪个视角都不画自己的头，免得挡牌；镜头从远处过来时，快到了才藏
             let me = characters[humanSeat], eye: SIMD3<Float> = [0, Dim.tableY + 0.45, 0.76]
             if !animated || Self.seatRotation(humanSeat).inverse.act(camera.position).z < 0.95 { me.setFirstPerson(true) } else {
@@ -811,14 +941,11 @@ final class TableScene {
 
     func orbit(dx: Float, dy: Float) {
         guard cameraMode == .free else { return }
-        orbitYaw -= dx * 0.006
-        orbitPitch = max(0.15, min(1.45, orbitPitch + dy * 0.005))
-        camera.transform = cameraTransform(.free)
+        dragFree(dx, dy)
     }
 
     func zoom(_ factor: Float) {
         guard cameraMode == .free else { return }
-        orbitDistance = max(0.55, min(2.7, orbitDistance / factor))
-        camera.transform = cameraTransform(.free)
+        zoomFree(factor)
     }
 }

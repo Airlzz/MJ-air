@@ -18,6 +18,9 @@ extension TableScene {
     /// attract：刚打开游戏，还没点“开始”，镜头正对着四个人。
     func startLobby(attract: Bool = false) async {
         showcaseOn = true
+        turnRoom(0)
+        showSideTables(false)
+        clearFade()
         lounge?.close()
         for s in 0..<4 { settle(s) }
         seats = Array(repeating: SeatModel(), count: 4)
@@ -63,6 +66,7 @@ extension TableScene {
         lounge?.close()
         for c in characters { c.setInterest(nil); c.lookTarget = nil }
         for (_, e) in signs { e.isEnabled = false }
+        showSideTables(true)
     }
 
     private func hangSigns() async {

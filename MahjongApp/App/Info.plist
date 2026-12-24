@@ -30,6 +30,8 @@
 	<array>
 		<string>_kongke-mj._tcp</string>
 	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>拍一张自拍，把你的脸贴到游戏人物上。照片只在这台设备上处理，贴完就删。</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>联机时用来找同一个 Wi-Fi 下的麻将服务器。</string>
 	<key>NSMicrophoneUsageDescription</key>

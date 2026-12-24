@@ -73,6 +73,8 @@ extension TableScene {
 
     /// 伸手：边伸边张开手指，到了才捏。
     func reach(_ seat: Int, side: Int = 1, to p: SIMD3<Float>, arc: Float = 0.03, hurry: Double = 1) async {
+        var waited = 0.0                                   // 正喝着水呢，先把杯子放下
+        while side == 1, drinking.contains(seat), waited < 5, !Task.isCancelled { await animator.wait(0.1); waited += 0.1 }
         guard let c = person(seat) else { return }
         let h = c.effectors[side], g = grip(p), from = h.position, far = Double(max(0, 0.10 - Self.seatRotation(seat).inverse.act(p).z))      // 够对面要欠身，多给一点时间
         let t = pace(seat, from, g.translation) * hurry + far * 0.5
@@ -83,7 +85,7 @@ extension TableScene {
         await animator.move(h, to: g, duration: t, arc: arc + 0.05 * simd_length(from - g.translation), bow: bow(seat, side, from, p), ease: .reach)
         c.setGrip(side, 1)
         if !isFirstPerson(seat) { await animator.wait(Double.random(in: 0.03...0.08)) }
-        var waited = 0.0                                    // 手真碰到牌了才拿起来走
+        waited = 0                                    // 手真碰到牌了才拿起来走
         while waited < 0.27, c.reachGap(side) > 0.035, !Task.isCancelled { await animator.wait(0.03); waited += 0.03 }
     }
 
@@ -127,6 +129,7 @@ extension TableScene {
         let h = c.effectors[side], to = c.restPoint(side)
         animator.launch(h, to: Transform(translation: to), duration: pace(seat, h.position, to) * 1.35, arc: 0.012,
                         bow: bow(seat, side, h.position, to), ease: .reach, delay: delay)
+        c.letGo(side)
     }
 
     func talk(_ seat: Int, seconds: Float) { person(seat)?.talk(seconds) }
@@ -845,6 +848,8 @@ extension TableScene {
 
     private func doFidget(_ s: Int) {
         let c = characters[s]
+        // 理牌还是自己够，挠头、摸脸、活动脖子用真人动作
+        if let p = c.performer, Float.random(in: 0...1) > 0.34 { if p.handsFree { p.bit() }; return }
         switch Float.random(in: 0...1) {
         case ..<0.24:                                           // 手指轮流敲桌子
             let side = Int.random(in: 0...1)

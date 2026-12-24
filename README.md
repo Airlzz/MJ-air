@@ -29,7 +29,26 @@
   <img src="docs/img/foe.jpg" width="49%" alt="片头：敌人二，李姐">
 </p>
 
+<p align="center">
+  <img src="docs/img/people.jpg" width="99%" alt="28 位可选的人物">
+</p>
+
 ## 最近更新
+
+**12 月 24 日 · 1.0**
+
+- 换人物：28 位可选，自己和三个敌人都能换
+- 18 种表情，打牌时按笑脸就能做，电脑牌友会回应
+- 捏脸：11 根滑杆，或者点“随便捏”
+- 换成自己的脸：拍一张自拍，只在手机里处理
+- 联机时同桌能看到你选的人物、捏脸和表情
+- 走路、坐下、聊天、等洗牌全部换成真人动作捕捉；看东西时眼睛先动，头再跟上
+- 骰子改成真实物理：会蹦、会撞、会滚
+- 联机重做：输房号秒进，先选人物再上桌，断线自动接回，每个人看到的背景不一样
+- 牌局参数：局数、抓马、封顶、起胡、一炮多响、七对、换三张、出牌限时
+- 牌桌上能聊天、喝水、投票重新洗牌、快打完时商量加局
+- 结算表：这一局怎么赢怎么输、每笔分的来去、胜率、点炮率、分数走势
+- 自由视角 360° 转着看整间屋子，别人的牌面一律空白
 
 **12 月 23 日 · 0.9**
 
@@ -88,7 +107,7 @@ cd MJ-air/MahjongServer && swift run -c release mahjong-server
 | `Tools` | 建模、烘焙、牌面和语音的生成脚本 |
 
 - **加一种玩法**：在 `Rules.swift` 或 `LocalRules.swift` 里加一份规则配置
-- **换人物**：替换 `MahjongApp/Characters` 里的模型
+- **加人物**：看开发说明里的“换人、表情、捏脸”，转好后在 `Cast.swift` 加一行
 - **改走路和动作**：看 `Gait.swift` 和 `Choreography.swift`
 - **跑测试**：`cd MahjongCore && swift test -c release -Xswiftc -enable-testing --parallel`
 

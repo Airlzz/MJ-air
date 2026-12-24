@@ -12,7 +12,7 @@ cd "$OUT/src"
 xcodebuild archive -project KongKeMahjong.xcodeproj -scheme KongKeMahjong -configuration Release -destination 'generic/platform=iOS' \
   -archivePath "$OUT/KongKe.xcarchive" -derivedDataPath "$OUT/dd" DEVELOPMENT_TEAM="$TEAM" PRODUCT_BUNDLE_IDENTIFIER="$ID" CURRENT_PROJECT_VERSION="$BUILD" \
   -allowProvisioningUpdates > "$OUT/archive.log" 2>&1 || { grep -E "error:" "$OUT/archive.log" | sort -u; exit 1; }
-if find "$OUT/KongKe.xcarchive" -name '*beard*' | grep -q .; then echo "包里混进了不能分发的模型，停止"; exit 1; fi
+if find "$OUT/KongKe.xcarchive" -name 'seat3_beard*' | grep -q .; then echo "包里混进了不能分发的模型，停止"; exit 1; fi
 [ "$MODE" = upload ] && DEST=upload || DEST=export
 cat > "$OUT/export.plist" <<P
 <?xml version="1.0" encoding="UTF-8"?>

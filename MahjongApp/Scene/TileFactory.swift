@@ -172,7 +172,7 @@ final class TileFactory {
     }
 
     /// 让骰子某一点朝上的旋转。
-    static func dieRotation(showing value: Int, yaw: Float) -> simd_quatf {
+    nonisolated static func dieRotation(showing value: Int, yaw: Float) -> simd_quatf {
         let normals: [Int: SIMD3<Float>] = [1: [0, 1, 0], 6: [0, -1, 0], 2: [0, 0, 1], 5: [0, 0, -1], 3: [1, 0, 0], 4: [-1, 0, 0]]
         let n = normals[value] ?? [0, 1, 0]
         let up = SIMD3<Float>(0, 1, 0)

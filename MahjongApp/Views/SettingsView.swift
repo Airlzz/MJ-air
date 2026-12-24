@@ -86,7 +86,7 @@ struct SettingsPanel: View {
                 Text("坐下之前是朋友。").font(.system(size: 14))
             }
             note("禁止赌博", "本游戏不涉及赌博，仅供娱乐，禁止赌博。积分只记胜负，没有充值，不能兑换，也不能转让。请勿用本游戏的结果进行任何形式的赌博。")
-            note("你的数据", "昵称、设置和战绩只存在这台手机上，不会上传。")
+            note("你的数据", "昵称、设置、战绩和换好的脸只存在这台手机上，不会上传。自拍照片贴完就删，从不保存。")
             note("人物模型", credits)
             line("恢复默认", "声音、牌局、画面都改回刚装好的样子") {
                 Button { asking = true } label: { Text("恢复").font(.system(size: 15, weight: .bold)).frame(width: 84, height: 40) }.buttonStyle(.flat)
@@ -103,10 +103,11 @@ struct SettingsPanel: View {
         }
     }
 
+    private static let mit = "Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions: The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software. THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE."
     private var credits: String {
         "王叔：“Indian Man in suit”，作者 Nodeaxis Interactive，CC BY 4.0（有改动：换算表情骨骼、调整西装颜色）。sketchfab.com/3d-models/indian-man-in-suit-985dd9756d89464b9380414b5b12d8aa\n\n"
-        + (TableScene.hasBeard ? "阿强的头：“Man base mesh”，作者 BlakkMato，CC BY 4.0（有改动：只取头部，接到生成的身体上）。sketchfab.com/3d-models/man-base-mesh-a870a28384fb428da535b6a816fea73e\n\n" : "")
-        + "本家的头：“Lolipop women”，李姐的头：“Japan Women in swimwear”，作者 YØD，CC BY 4.0（有改动：只取头部，去掉棒棒糖，接到生成的身体上）。sketchfab.com/3d-models/477a0017d9ee4a2792176ef45f2b73cc　sketchfab.com/3d-models/7c430952faaa4b09801b13f13fbd989f\n\n"
+        + "小紫、阿杰等 24 位，以及走路、坐下、聊天等真人动作：Microsoft Rocketbox Avatar Library，版权所有 (c) 2020 Microsoft，MIT 协议（有改动：压缩贴图、挑选表情、加了捏脸）。github.com/microsoft/Microsoft-Rocketbox\n\n" + Self.mit + "\n\n"
+        + "桃子的头：“Lolipop women”，李姐的头：“Japan Women in swimwear”，作者 YØD，CC BY 4.0（有改动：只取头部，去掉棒棒糖，接到生成的身体上）。sketchfab.com/3d-models/477a0017d9ee4a2792176ef45f2b73cc　sketchfab.com/3d-models/7c430952faaa4b09801b13f13fbd989f\n\n"
         + "人声：由 Kokoro-82M-v1.1-zh（hexgrad）和 CosyVoice-300M-SFT（FunAudioLLM）生成，均为 Apache License 2.0。\n\n"
         + "授权全文：creativecommons.org/licenses/by/4.0\n\n其余身体和衣服由 MakeHuman / MPFB 生成，素材为 CC0。"
     }
