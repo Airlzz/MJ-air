@@ -137,7 +137,6 @@ struct WardrobeView: View {
                 rest(nil, "自然")
                 ForEach(Emote.resting) { e in rest(e.id, e.name) }
             }
-            if look.persona.classic { Text("\(look.persona.name)是老模型，只会笑、苦着脸和张嘴。想要丰富的表情，换一位别的。").font(.system(size: 13)).foregroundStyle(Flat.sub) }
         }
     }
     private func rest(_ id: String?, _ name: String) -> some View {
@@ -149,33 +148,25 @@ struct WardrobeView: View {
     // MARK: 捏脸
 
     @ViewBuilder private var face: some View {
-        if look.persona.classic {
-            VStack(spacing: 12) {
-                Text("\(look.persona.name)的脸是固定的，捏不了。").font(.system(size: 16, weight: .bold))
-                Button { side = look.persona.woman ? 1 : 2; tab = .who } label: { Text("去挑一位能捏的").font(.system(size: 15, weight: .bold)).padding(.horizontal, 24).frame(height: 46) }.buttonStyle(.flatInk)
-            }
-            .frame(maxWidth: .infinity).padding(.top, 40)
-        } else {
-            VStack(spacing: 6) {
-                if seat == 0, FaceSwap.supports(look.persona) { own }
-                ForEach(FaceShape.allCases) { f in
-                    HStack(spacing: 10) {
-                        Text(f.name).font(.system(size: 15, weight: .heavy)).frame(width: 40, alignment: .leading)
-                        Text(f.ends.0).font(.system(size: 12)).foregroundStyle(Flat.sub)
-                        Slider(value: $look.shape[f.rawValue], in: -1...1) { editing in if !editing { Cast.save(look, seat: seat) } }
-                            .tint(Flat.ink).accessibilityLabel(f.name)
-                        Text(f.ends.1).font(.system(size: 12)).foregroundStyle(Flat.sub)
-                    }
-                    .frame(height: 44)
-                }
+        VStack(spacing: 6) {
+            if seat == 0, FaceSwap.supports(look.persona) { own }
+            ForEach(FaceShape.allCases) { f in
                 HStack(spacing: 10) {
-                    Button { withAnimation { for i in look.shape.indices { look.shape[i] = Float.random(in: -0.8...0.8) } }; apply() } label: { Label("随便捏", systemImage: "dice.fill").font(.system(size: 15, weight: .bold)).frame(maxWidth: .infinity, minHeight: 46) }.buttonStyle(.flatInk)
-                    Button { withAnimation { for i in look.shape.indices { look.shape[i] = 0 } }; apply() } label: { Text("恢复原样").font(.system(size: 15, weight: .bold)).frame(maxWidth: .infinity, minHeight: 46) }.buttonStyle(.flat)
+                    Text(f.name).font(.system(size: 15, weight: .heavy)).frame(width: 40, alignment: .leading)
+                    Text(f.ends.0).font(.system(size: 12)).foregroundStyle(Flat.sub)
+                    Slider(value: $look.shape[f.rawValue], in: -1...1) { editing in if !editing { Cast.save(look, seat: seat) } }
+                        .tint(Flat.ink).accessibilityLabel(f.name)
+                    Text(f.ends.1).font(.system(size: 12)).foregroundStyle(Flat.sub)
                 }
-                .padding(.top, 6)
+                .frame(height: 44)
             }
-            .onChange(of: look.shape) { scene.characters[seat].apply(look) }
+            HStack(spacing: 10) {
+                Button { withAnimation { for i in look.shape.indices { look.shape[i] = Float.random(in: -0.8...0.8) } }; apply() } label: { Label("随便捏", systemImage: "dice.fill").font(.system(size: 15, weight: .bold)).frame(maxWidth: .infinity, minHeight: 46) }.buttonStyle(.flatInk)
+                Button { withAnimation { for i in look.shape.indices { look.shape[i] = 0 } }; apply() } label: { Text("恢复原样").font(.system(size: 15, weight: .bold)).frame(maxWidth: .infinity, minHeight: 46) }.buttonStyle(.flat)
+            }
+            .padding(.top, 6)
         }
+        .onChange(of: look.shape) { scene.characters[seat].apply(look) }
     }
     private var own: some View {
         HStack(spacing: 12) {
@@ -197,7 +188,7 @@ struct WardrobeView: View {
     private func apply() { Cast.save(look, seat: seat); let l = look, s = seat; Task { await scene.recast(s, l) } }
     private func choose(_ p: Persona) {
         guard p.id != look.who else { return }
-        var l = Guise(who: p.id); l.rest = look.rest; l.shape = p.classic ? l.shape : look.persona.classic ? l.shape : look.shape
+        var l = Guise(who: p.id); l.rest = look.rest; l.shape = look.shape
         l.selfie = seat == 0 && FaceSwap.has(p)
         look = l; busy = true
         Cast.save(l, seat: seat)

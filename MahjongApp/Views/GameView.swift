@@ -72,7 +72,7 @@ struct HUDView: View {
                         .background(Capsule().fill(.black.opacity(0.55)))
                         // 自由视角里名牌会浮在上面，提示放到下边
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: controller.scene.cameraMode == .free ? .bottom : .top)
-                        .padding(controller.scene.cameraMode == .free ? .bottom : .top, controller.scene.cameraMode == .free ? 30 : 84)
+                        .padding(controller.scene.cameraMode == .free ? .bottom : .top, controller.scene.cameraMode == .free ? 30 : 62)
                 }
                 if let dice = controller.diceText {
                     Text("骰子 \(dice)")
@@ -102,7 +102,7 @@ struct HUDView: View {
                 waitsView
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .padding(.leading, 36)
-                    .padding(.top, 262)      // 自己名牌下方、手牌上方，不挡牌友
+                    .padding(.top, 280)      // 自己名牌下方、手牌上方，不挡牌友
 
                 if let h = controller.horseShow { horseView(h).transition(.scale.combined(with: .opacity)) }
 
@@ -223,7 +223,7 @@ struct HUDView: View {
             return CGPoint(x: min(size.width - 70, max(70, CGFloat(a.x) * size.width)), y: min(size.height - 40, max(80, CGFloat(a.y) * size.height)))
         }
         if seat != 0, raw(seat) != nil {
-            var placed: [CGPoint] = controller.scene.cameraMode == .free ? [CGPoint(x: 86, y: size.height * 0.60)] : []
+            var placed: [CGPoint] = controller.scene.cameraMode == .free ? [CGPoint(x: 86, y: size.height * 0.625)] : []
             let far = (1...3).compactMap { s in controller.scene.badgeAnchor(s, aspect: aspect).map { (s, $0.y) } }.sorted { $0.1 < $1.1 }      // 屏幕上越高的人越远
             for (s, _) in far {
                 guard var p = raw(s) else { continue }
@@ -233,10 +233,10 @@ struct HUDView: View {
             }
         }
         switch seat {
-        case 0: return CGPoint(x: 86, y: size.height * 0.60)
-        case 1: return CGPoint(x: size.width - 86, y: size.height * 0.36)
-        case 2: return CGPoint(x: size.width * 0.485, y: 34)
-        default: return CGPoint(x: 86, y: size.height * 0.36)
+        case 0: return CGPoint(x: 86, y: size.height * 0.625)         // 下面留给听牌提示
+        case 1: return CGPoint(x: size.width - 78, y: size.height * 0.49)          // 贴在胸口的高度，别盖住脸
+        case 2: return CGPoint(x: size.width * 0.5, y: size.height * 0.335)          // 对面那位的胸口，别挡脸
+        default: return CGPoint(x: 86, y: size.height * 0.49)
         }
     }
 
@@ -252,7 +252,7 @@ struct HUDView: View {
 
     func floatPosition(_ seat: Int, _ size: CGSize) -> CGPoint {
         let p = badgePosition(seat, size)
-        return CGPoint(x: p.x, y: p.y - 46)
+        return CGPoint(x: p.x + (p.x > size.width * 0.6 ? -96 : 100), y: p.y)          // 放名牌旁边：名牌上下挨着，放上面会压住别人的
     }
 
     func badge(seat s: Int) -> some View {

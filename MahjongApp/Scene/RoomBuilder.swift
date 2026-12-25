@@ -84,6 +84,21 @@ enum RoomBuilder {
         m.faceCulling = .none              // 叶子、窗帘是单层面片
         return m
     }
+    /// 墙、柜子、窗帘这些不反光的：光影全在贴图里，直接照贴图显示，不再逐像素重算一遍灯光。
+    /// （以前整间房都按实时打光算，占了显卡四成的电。）
+    private static func painted(_ tex: TextureResource) -> UnlitMaterial {
+        var m = UnlitMaterial(applyPostProcessToneMap: true)
+        let k = CGFloat(pow(bakedIntensity, 1 / 2.4)) * 1.055 - 0.055          // 亮度倍数换成颜色值
+        let c = CGColor(colorSpace: CGColorSpace(name: CGColorSpace.extendedSRGB)!, components: [k, k, k, 1])!
+        m.color = .init(tint: UIColor(cgColor: c), texture: .init(tex))
+        m.faceCulling = .none
+        return m
+    }
+    /// 不往桌上投影子：房间的影子早就烘焙好了。
+    private static func noShadow(_ e: Entity) {
+        if e.components.has(ModelComponent.self), !e.components.has(GroundingShadowComponent.self) { e.components.set(DynamicLightShadowComponent(castsShadow: false)) }
+        for c in e.children { noShadow(c) }
+    }
     static let shellName = "room-shell"
     static let bakedIntensity: Float = 2.35
 
@@ -120,12 +135,14 @@ enum RoomBuilder {
         let root = Entity()
         root.name = "room"
 
-        let groups = ["floor", "shell", "furn", "chairs", "props"]
+        let groups = ["floor", "shell", "furn", "chairs", "props"], t0 = CFAbsoluteTimeGetCurrent()
+        func lap(_ n: String) { debugLog(String(format: "MJ 房间 %@ %.2f", n, CFAbsoluteTimeGetCurrent() - t0)) }
         async let envTask = loadEnvironment()
         async let feltTask = texture("felt")
         async let feltNormalTask = texture("felt_n", "png", .normal)
         var textures: [String: TextureResource] = [:]
         for g in groups { textures[g] = await texture("room_\(g)") }
+        lap("贴图")
 
         /// 网格按名字“组__类别”配材质。
         func assign(_ e: Entity, _ inherited: String) {
@@ -133,7 +150,7 @@ enum RoomBuilder {
             if var mc = e.components[ModelComponent.self] {
                 let parts = name.components(separatedBy: "__")
                 let group = parts.first ?? "", cls = parts.count > 1 ? parts[1] : ""
-                var m: PhysicallyBasedMaterial
+                var m: PhysicallyBasedMaterial, flat: UnlitMaterial?
                 if group == "rt" {
                     m = live(cls)
                     e.components.set(GroundingShadowComponent(castsShadow: true))
@@ -143,6 +160,7 @@ enum RoomBuilder {
                     m = live(cls)
                 } else if let t = textures[group] {
                     m = baked(t, roughness: (Float(cls.dropFirst()) ?? 60) / 100)
+                    if group != "floor", group != "chairs", (Float(cls.dropFirst()) ?? 60) >= 45 { flat = painted(t) }
                     if group == "floor" {
                         m.roughness = .init(floatLiteral: 0.10)
                         m.blending = .transparent(opacity: .init(floatLiteral: 0.80))
@@ -150,7 +168,7 @@ enum RoomBuilder {
                 } else {
                     m = pbr(.darkGray, roughness: 0.8)
                 }
-                mc.materials = mc.materials.map { _ in m }
+                mc.materials = mc.materials.map { _ -> any Material in if let flat { return flat }; return m }
                 e.components.set(mc)
             }
             for c in e.children { assign(c, name) }
@@ -166,6 +184,7 @@ enum RoomBuilder {
             addReflection(of: e, to: root)
         }
 
+        lap("模型")
         // 台呢
         let top = Dim.tableY
         var felt = pbr(.white, roughness: 0.97)
@@ -181,6 +200,7 @@ enum RoomBuilder {
         root.addChild(consoleRoot)
         let console = buildConsole(top: top, parent: consoleRoot)
         let hand = await buildHandTable()
+        lap("木桌")
         root.addChild(hand)
         addReflection(of: hand, to: hand)
 
@@ -189,14 +209,17 @@ enum RoomBuilder {
         spot.components.set(SpotLightComponent(color: UIColor(red: 1, green: 0.97, blue: 0.93, alpha: 1),
                                                intensity: 9000, innerAngleInDegrees: 40,
                                                outerAngleInDegrees: 70, attenuationRadius: 9))
-        spot.components.set(SpotLightComponent.Shadow())
+        // 不开灯自带的影子：手和牌的影子由 GroundingShadowComponent 画，开着等于画两遍，显卡要多干一倍的活
         spot.look(at: [0, top, 0], from: [0.05, 2.80, 0.08], relativeTo: nil)
         root.addChild(spot)
 
+        noShadow(root)
         var parts: [String: [Part]] = [:]
         collect(root, frame: root, into: &parts)
+        let sky = await envTask
+        lap("环境光")
         return Handles(root: root, turnLights: console.lights, windLabels: console.labels, diceAnchor: console.dice,
-                       environment: await envTask, console: consoleRoot, handTable: hand, parts: parts)
+                       environment: sky, console: consoleRoot, handTable: hand, parts: parts)
     }
 
     /// 折叠木桌（Tools/room/handtable.py 建模）。

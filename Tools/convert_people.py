@@ -41,6 +41,43 @@ for o in sorted((o for o in ms if o.data.shape_keys), key=lambda o: o != main):
         k.data.foreach_set("co", (base + d * gain[n]).ravel()); k.name = n; k.value = 0
 print("KEYS", len(main.data.shape_keys.key_blocks))
 
+# ── 圆滑：原模型一条胳膊只有一百多个面，肩膀、手肘、手指都带棱角。躯干、四肢和手细分一次，新点顺着弧面鼓出来
+def smoothen(o):
+    import bmesh
+    me = o.data; gn = {g.index: g.name for g in o.vertex_groups}
+    want = ("Clavicle", "UpperArm", "Forearm", "Hand", "Finger", "Thigh")          # 领口、胸前的衣领领带不动，一鼓就皱
+    top = [max(((w.weight, gn.get(w.group, "")) for w in v.groups), default=(0, ""))[1] for v in me.vertices]
+    wide = .125 / max(1e-6, o.matrix_world.to_scale()[0]); on = np.array([any(k in t for k in want) and not ("Clavicle" in t and abs(v.co.x) < wide) or ("Spine2" in t or "Spine1" in t) and abs(v.co.x) > wide * 1.12 for t, v in zip(top, me.vertices)]); skip = {i for i, m in enumerate(me.materials) if any(k in m.name.lower() for k in ("opacity", "glass", "keff"))}
+    at = me.attributes.new("keepn", "FLOAT_VECTOR", "CORNER"); cn = np.empty(len(me.loops) * 3, np.float32); me.corner_normals.foreach_get("vector", cn); at.data.foreach_set("vector", cn)
+    bm = bmesh.new(); bm.from_mesh(me); bm.verts.ensure_lookup_table(); base = bm.verts.layers.shape.get(me.shape_keys.key_blocks[0].name); keys = [bm.verts.layers.shape[k.name] for k in me.shape_keys.key_blocks]
+    # 每种表情先存成“位移”，细分时按直线插值，最后再加回去；直接留给系统插，会连身体一起鼓
+    flat = bm.verts.layers.float_vector.new("flat"); move = [(k, bm.verts.layers.float_vector.new("d%d" % i)) for i, k in enumerate(keys[1:])]; base = bm.verts.layers.shape.get(me.shape_keys.key_blocks[0].name); keys = [bm.verts.layers.shape[k.name] for k in me.shape_keys.key_blocks]; flat = bm.verts.layers.float_vector["flat"]
+    move = [(k, bm.verts.layers.float_vector["d%d" % i]) for i, k in enumerate(keys[1:])]
+    for v in bm.verts:
+        v[flat] = v.co
+        for k, l in move: v[l] = v[k] - v[base]
+    bm.verts.ensure_lookup_table()
+    ed = [e for e in bm.edges if on[e.verts[0].index] and on[e.verts[1].index] and all(f.material_index not in skip for f in e.link_faces)]
+    tree = BVHTree.FromBMesh(bm); mm = .001 / max(1e-6, o.matrix_world.to_scale()[0]); n0 = len(bm.faces); r = bmesh.ops.subdivide_edges(bm, edges=ed, cuts=1, smooth=.85, smooth_falloff="LINEAR", use_grid_fill=True, use_smooth_even=True)
+    for v in r["geom_inner"]:
+        if isinstance(v, bmesh.types.BMVert):
+            if any(e.is_boundary or not e.smooth for e in v.link_edges): v.co = v[flat]          # 衣摆、领带边、折线保持原样
+            d = v.co - v[flat]
+            if d.length > .02 * mm:                             # 外面还贴着一层（领带、衣领、外套）就别鼓，会顶穿
+                hit = tree.ray_cast(v[flat] + d.normalized() * .6 * mm, d, d.length + 14 * mm)
+                if hit[0] is not None: v.co = v[flat]
+    for v in bm.verts:
+        v[base] = v.co
+        for k, l in move: v[k] = v.co + v[l]
+    for l in [flat, *(l for _, l in move)][::-1]: bm.verts.layers.float_vector.remove(bm.verts.layers.float_vector[l.name])
+    bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 3]); bm.normal_update(); bm.to_mesh(me); bm.free()
+    # 法线用原来画师调好的，细分时跟着插值
+    P = np.empty(len(me.loops) * 3, np.float32); me.attributes["keepn"].data.foreach_get("vector", P); P = P.reshape(-1, 3); P /= np.maximum(np.linalg.norm(P, axis=1, keepdims=True), 1e-9)
+    if me.has_custom_normals: bpy.context.view_layer.objects.active = o; o.select_set(True); bpy.ops.mesh.customdata_custom_splitnormals_clear()
+    me.normals_split_custom_set(P.tolist()); me.attributes.remove(me.attributes["keepn"])
+    print("SMOOTH", n0, "→", len(me.polygons), "verts", len(me.vertices))
+smoothen(main)
+
 def bone(n): return np.array(rig.matrix_world @ rig.data.bones["Bip01 " + n].head_local)
 def coords(o, block=None):
     v = block.data if block else o.data.vertices; a = np.empty(len(v) * 3, np.float32); v.foreach_get("co", a); a = a.reshape(-1, 3)
@@ -99,7 +136,7 @@ def save(a, name, n, data=False, jpg=True):
     if data: i.colorspace_settings.name = "Non-Color"
     b = np.ones((h, w, 4), np.float32); b[..., :3] = a[..., :3] if a.ndim == 3 else a[..., None]; i.pixels.foreach_set(b.ravel())
     if w > n: i.scale(n, n)
-    i.file_format = "JPEG" if jpg else "PNG"; i.filepath_raw = os.path.join(T, name + (".jpg" if jpg else ".png")); i.save(quality=88) if jpg else i.save()
+    i.file_format = "JPEG" if jpg else "PNG"; i.filepath_raw = os.path.join(T, name + (".jpg" if jpg else ".png")); i.save(quality=96 if name.endswith("_n") else 88) if jpg else i.save()          # 法线压狠了平地上会起疙瘩
     j = bpy.data.images.load(i.filepath_raw); bpy.data.images.remove(i)          # 重新从文件读，导出时才会原样打包
     if data: j.colorspace_settings.name = "Non-Color"
     return j
@@ -120,23 +157,100 @@ def paint(sel, n):                      # 选中的三角形在 UV 上占的地�
 kinds = [kind(m) for m in me.materials]; tk = np.array(kinds)[tm]
 eyeM = paint((tk == "face") & (eyew[tris].min(1) > .5), 1024); handM = paint((tk == "body") & (handw[tris].min(1) > .5), 1024)
 def fit(m, n): return np.kron(m, np.ones((n // 1024,) * 2, np.float32)) if n >= 1024 else m[::1024 // n, ::1024 // n]
+# ── 写实度：褶皱里的影子（烘焙）、照片里的毛孔、深棕色的眼睛
+def blur(a, r):                         # 三次方框模糊，约等于高斯
+    for ax in (0, 1):
+        for _ in range(3):
+            c = np.cumsum(np.concatenate([np.take(a, [0], ax).repeat(r + 1, ax), a, np.take(a, [-1], ax).repeat(r, ax)], ax), ax, dtype=np.float64); m = a.shape[ax]
+            a = ((np.take(c, range(2 * r + 1, 2 * r + 1 + m), ax) - np.take(c, range(m), ax)) / (2 * r + 1)).astype(np.float32)
+    return a
+def bake():                             # 环境光遮蔽：连头发一次、不连一次，各取一半（头发是透的，不能当实心）
+    sc = bpy.context.scene; sc.render.engine = "CYCLES"; sc.cycles.samples = 24; sc.cycles.device = "CPU"
+    if not sc.world: sc.world = bpy.data.worlds.new("ao")
+    sc.world.light_settings.distance = .16; res = {}
+    for hair in (False, True):
+        o = main.copy(); o.data = main.data.copy(); o.shape_key_clear(); sc.collection.objects.link(o); o.modifiers.clear()
+        ks = [kind(m) for m in o.data.materials]
+        if not hair:
+            import bmesh; b = bmesh.new(); b.from_mesh(o.data); bmesh.ops.delete(b, geom=[f for f in b.faces if ks[f.material_index] in ("hair", "glas")], context="FACES"); b.to_mesh(o.data); b.free()
+        ims = {}
+        for i, k in enumerate(ks):
+            m = bpy.data.materials.new("ao" + k); m.use_nodes = True; o.data.materials[i] = m; im = ims.setdefault(k, bpy.data.images.new("ao" + k, 1024, 1024, float_buffer=True)); im.colorspace_settings.name = "Non-Color"
+            t = m.node_tree.nodes.new("ShaderNodeTexImage"); t.image = im; m.node_tree.nodes.active = t
+        main.hide_render = True
+        for x in bpy.context.selected_objects: x.select_set(False)
+        o.select_set(True); bpy.context.view_layer.objects.active = o
+        bpy.ops.object.bake(type="AO", margin=12, use_clear=True)
+        for k, im in ims.items(): res.setdefault(k, []).append(pix(im)[..., 0].copy())
+        bpy.data.objects.remove(o, do_unlink=True); main.hide_render = False
+    return {k: v[0] * .5 + v[-1] * .5 for k, v in res.items()}
+def ready():                            # 烘过的直接用，REBAKE=1 才重来
+    r = {}
+    for k in ("face", "body"):
+        f = f"{T}/{ID}_{k}_mask.jpg"
+        if not os.path.exists(f) or os.environ.get("REBAKE"): return None
+        i = bpy.data.images.load(f); i.colorspace_settings.name = "Non-Color"; r[k] = pix(i)[..., 1].copy() ** .8; bpy.data.images.remove(i)
+    return r
+AO = ready() or bake()
+def scalp(a):                           # 脸部贴图里哪些是真皮肤；画在头皮上的头发不算，不然会泛油光
+    n = a.shape[0]; q = a[int(n * .58):int(n * .66), int(n * .40):int(n * .60), :3].reshape(-1, 3); mc = np.median(q / np.maximum(q.sum(1, keepdims=True), .05), 0); ml = np.median(q.mean(1))
+    b = np.stack([blur(a[..., i], 4) for i in range(3)], 2); c = b / np.maximum(b.sum(-1, keepdims=True), .05); l = b.mean(-1)
+    return blur(np.clip(1.9 - np.linalg.norm(c - mc, axis=-1) / .07 - np.abs(l - ml) / (.55 * ml + .05), 0, 1), 4)
+def pores(a, nrm, r, gain):             # 照片的明暗细节 → 凹凸，叠到原来的法线上
+    l = a[..., :3] @ np.array([.3, .59, .11], np.float32); h = np.clip(l - blur(l, r), -.05, .05); h = blur(h, 1)
+    n = nrm[..., :3] * 2 - 1; gy, gx = np.gradient(h); n[..., 0] -= gx * gain; n[..., 1] -= gy * gain; n /= np.linalg.norm(n, axis=2, keepdims=True); return n * .5 + .5
+def brown(a, e):                        # 虹膜染成深棕，保留原来的纹理
+    n = a.shape[0]; cx, cy, R = 539 * n / 2048, 140 * n / 2048, 35 * n / 2048          # 整套素材的眼睛都画在同一个地方
+    Y, X = np.mgrid[:n, :n]; d = np.hypot(X - cx, Y - cy); l = a[..., :3].mean(-1)
+    k = np.clip((R + 3 - d) / 5, 0, 1)[..., None]; col = np.clip(l * 1.05, 0, 1)[..., None] ** 1.15 * np.array([1.05, .62, .36], np.float32); print("IRIS", cx, cy, R); a = a.copy(); a[..., :3] = a[..., :3] * (1 - k) + col * k; return a
+def skinmask(a, hand):                  # 身体贴图里哪些是皮肤：跟手的颜色像
+    n = a.shape[0]; h = fit(hand, n) > .5
+    if h.sum() < 50: return np.zeros((n, n), np.float32)
+    c = a[..., :3] / np.maximum(a[..., :3].sum(-1, keepdims=True), .05); l = a[..., :3].mean(-1); mc, ml = np.median(c[h], 0), np.median(l[h]); d = np.linalg.norm(c - mc, axis=-1) / .035 + np.abs(l - ml) / .42
+    return np.maximum(blur(np.clip(1.6 - d, 0, 1), 3), h)
+def half(a): return a.reshape(a.shape[0] // 2, 2, a.shape[1] // 2, 2, *a.shape[2:]).mean((1, 3))
+def half2(a, n):
+    while a.shape[0] > n: a = half(a)
+    return a if a.shape[0] == n else np.kron(a, np.ones((n // a.shape[0],) * 2, np.float32))
+def savemask(key, sk, ey):
+    n = 1024
+    while sk.shape[0] > n: sk = half(sk)
+    ao = np.clip(AO[key], 0, 1) ** 1.25
+    if key == "face":                   # 遮蔽是闭着嘴烘的，牙齿、舌头、眼白侧面全黑：一张嘴里面是个黑洞。给个底
+        v, u = np.mgrid[:n, :n] / n; e = fit(ey, n) > .5; m = (u < .225) & (v < .43) & ~e; l = FACE_L[::FACE_L.shape[0] // n, ::FACE_L.shape[0] // n]
+        ao = np.where(m, np.maximum(ao, np.where(l > .30, .74, .50)), np.where(e, np.maximum(ao, .58), ao))
+    save(np.stack([fit(sk, n) if sk.shape[0] < n else sk, ao, fit(ey, n)], 2), f"{ID}_{key}_mask", 1024, True)
+DYE = {"taozi": (1.00, .34, .56)}          # 染头发
+def dye(a, k):                          # k = 哪里是头发
+    l = np.clip(a[..., :3].mean(-1), 0, 1)[..., None] ** .45 * 1.55; a[..., :3] = a[..., :3] * (1 - k[..., None]) + np.clip(l * np.array(DYE[ID], np.float32), 0, 1) * k[..., None]; return a
+TINT = {"m10": (1.0, .98, 1.13)}         # 原图偏黄，拉回正常肤色
 tex = {}
 for part, key in (("head", "face"), ("body", "body"), ("keffiyeh", "body2"), ("glasses", "glas")):
     c = load(part, "color"); nrm = load(part, "normal")
     if c is None: continue
-    a = pix(c); n = a.shape[0]
+    a = pix(c).copy(); n = a.shape[0]
+    if ID in TINT and key in ("face", "body"): e = fit(eyeM, n) if key == "face" else 1 - (skinmask(a, handM) if n > 512 else 0); a[..., :3] = np.clip(a[..., :3] * (1 + (np.array(TINT[ID], np.float32) - 1) * (1 - e)[..., None]), 0, 1)
+    if key == "face":
+        FACE_L = a[..., :3].mean(-1); a = brown(a, fit(eyeM, n)); sk = scalp(a) * (1 - fit(eyeM, n)); savemask(key, sk, eyeM)
+        if ID in DYE:                   # 头皮和发髻染色，眉毛、嘴、眼睛不动
+            v, u = np.mgrid[:n, :n] / n; k = ((v > .60) & ~((np.abs(u - .5) < .15) & (v < .785))) | ((v < .35) & (u > .33)); a = dye(a, (1 - sk) * (1 - fit(eyeM, n)) * blur(k.astype(np.float32), 6))
+    elif key == "body": savemask(key, skinmask(a, handM), np.zeros((1024, 1024), np.float32))
     if key == "face":
         s = load(part, "specular"); s = pix(s)[..., :3].mean(-1) if s else np.full((n, n), .1, np.float32); e = fit(eyeM, s.shape[0])
-        rough = np.where(e > .5, .10, np.clip(.64 - s * 1.1, .40, .64)); tex[key, "r"] = save(rough, ID + "_face_r", 512, True)
+        rough = np.where(e > .5, .10, np.clip(.64 - s * 1.1, .40, .64) * half2(sk, s.shape[0]) + .95 * (1 - half2(sk, s.shape[0]))); tex[key, "r"] = save(rough, ID + "_face_r", 512, True)
     elif key == "body":
         rough = np.where(fit(handM, n) > .5, .56, np.clip(.92 - a[..., :3].mean(-1) * .18, .70, .92)); tex[key, "r"] = save(rough, ID + "_body_r", 512, True)
     if key == "glas": save(a[..., 3], ID + "_glas", 256, True, False)
-    tex[key, "c"] = save(a, f"{ID}_{key}", SIZE * 2 if key == "face" else SIZE)
-    if nrm: tex[key, "n"] = save(pix(nrm), f"{ID}_{key}_n", SIZE, True)
+    tex[key, "c"] = save(a, f"{ID}_{key}", SIZE * 2 if key in ("face", "body") else SIZE)
+    if nrm:
+        q = pix(nrm).copy(); q[q[..., :3].sum(-1) < .35] = (.5, .5, 1, 1)          # 图上没用到的地方是黑的，接缝会渗进来变成白点
+        q = pores(a, q, 5, 7 if key == "face" else 4) if q.shape[0] == n else q
+        tex[key, "n"] = save(q, f"{ID}_{key}_n", SIZE * 2 if key == "face" else SIZE, True)
 op = load("opacity", "color")
 op = next((bpy.data.images.load(p) for f, p in files.items() if f.endswith("opacity_color.tga") and "glass" not in f), None)
 if op:
-    a = pix(op); save(a[..., 3], ID + "_hair", SIZE, True, False)
+    a = pix(op).copy(); save(a[..., 3], ID + "_hair", SIZE, True, False)
+    if ID in DYE: a = dye(a, (a[..., :3].max(-1) - a[..., :3].min(-1) >= 0).astype(np.float32))
     # 透明处的颜色往外填，边缘不会发白
     al = a[..., 3:] ; mean = (a[..., :3] * al).sum((0, 1)) / max(1e-3, al.sum()); tex["hair", "c"] = save(a[..., :3] * np.clip(al * 3, 0, 1) + mean * (1 - np.clip(al * 3, 0, 1)), ID + "_haircolor", SIZE)
 for m, k in zip(me.materials, kinds):

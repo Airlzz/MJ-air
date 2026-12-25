@@ -1,4 +1,5 @@
 import Foundation
+import QuartzCore
 import simd
 
 /// 真人动作捕捉（Microsoft Rocketbox，MIT）。由 Tools/bake_motion.py、pack_motion.py 做成 motion.bin。
@@ -157,11 +158,17 @@ final class Performer {
         play(n, from: .random(in: 0...(c.seconds * 0.6)), fade: f)
     }
     /// 来一个小动作，抽完一轮才重复。
-    func bit() {
-        guard stance != nil, top == nil else { return }
+    @discardableResult func bit() -> Bool {
+        guard stance != nil, top == nil else { return false }
+        if stance == .table {
+            let now = CACurrentMediaTime()
+            guard now - Self.lastBitAt > 6 else { return false }
+            Self.lastBitAt = now
+        }
         if bag.isEmpty { bag = bits.shuffled(); if bag.last == lastBit { bag.swapAt(0, bag.count - 1) } }
         lastBit = bag.removeLast()
         overlay(lastBit, rate: .random(in: 0.92...1.08), fadeIn: 0.45, fadeOut: 0.6)
+        return true
     }
 
     /// 某段动作开头、结尾的样子（算站位用）。
@@ -169,6 +176,7 @@ final class Performer {
         guard let c = lib.clip(name, woman: woman) else { return nil }
         var p = MotionPose(); lib.sample(c, end ? c.seconds : 0, into: &p); return p
     }
+    private static var lastBitAt: CFTimeInterval = 0
     /// 往前演一帧。
     func step(_ dt: Float) {
         stepped = true
@@ -180,7 +188,11 @@ final class Performer {
         }
         if stance != nil {
             nextBit -= dt
-            if nextBit <= 0 { nextBit = .random(in: 7...18); if handsFree { bit() } }
+            if nextBit <= 0 {
+                // 牌桌上隔得久一点，而且同一时间只有一个人在挠头摸脸，不会四个人一起
+                nextBit = stance == .table ? .random(in: 14...34) : .random(in: 7...18)
+                if handsFree, !bit() { nextBit = .random(in: 3...7) }
+            }
         }
         lib.sample(now.clip, now.t, into: &a)
         if lastA.count == a.q.count { for j in a.q.indices { a.q[j] = MotionPose.follow(a.q[j], lastA[j]) } }

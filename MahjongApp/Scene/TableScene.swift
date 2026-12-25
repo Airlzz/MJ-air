@@ -74,6 +74,8 @@ final class TableScene {
     // 手搓桌（见 HandWash.swift）
     private(set) var handTable = false
     var washing = false
+    /// 牌局停着，在等玩家自己拿主意。
+    var pausing = false
     var washTouch: SIMD3<Float>?
     var washTouchAt: TimeInterval = -9
     var diceThrow: CheckedContinuation<SIMD2<Float>?, Never>?
@@ -93,6 +95,15 @@ final class TableScene {
     /// 环境光：房间的 HDR 全景。每个实体都要登记接收。
     let iblSource = Entity()
     static let iblExponent: Float = 1.9
+    /// 人物用的环境光暗一些，暗部才压得下去，明暗面由主光拉开。
+    let peopleSource = Entity()
+    static let peopleExponent: Float = 1.45
+
+    func lightPerson(_ e: Entity) {
+        guard room?.environment != nil else { return }
+        e.components.set(ImageBasedLightReceiverComponent(imageBasedLight: peopleSource))
+        for c in e.children { lightPerson(c) }
+    }
 
     func receiveLight(_ e: Entity) {
         guard room?.environment != nil else { return }
@@ -134,10 +145,12 @@ final class TableScene {
         camera.camera.far = 30
         root.addChild(camera)
         view.show(root, camera: camera)
+        view.lively = { [weak self] in self.map { !$0.pausing || $0.lounge != nil || $0.washing || !$0.animator.isIdle || abs($0.camera.camera.fieldOfViewInDegrees - $0.fitted($0.fovGoal)) > 0.05 || $0.cameraMode == .free } ?? true }
         view.onFrame = { [weak self] dt in
             func spent() -> Double { Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) / 1e9 }
             let t0 = spent()
             self?.animator.update(dt)
+            if let self { self.factory.gather(self.entities) { [weak self] in self?.receiveLight($0) } }
             self?.countFrame(dt, spent() - t0)
         }
         applyCamera(.seat, animated: false)
@@ -150,13 +163,13 @@ final class TableScene {
     private func countFrame(_ dt: TimeInterval, _ cost: Double) {
         guard logFrames else { return }
         costly = max(costly, cost)
-        if cost > 0.012 { debugLog(String(format: "MJ HITCH 这一帧算了 %.0f 毫秒", cost * 1000)) }
+        if cost > 0.008 { debugLog(String(format: "MJ HITCH 这一帧算了 %.0f 毫秒", cost * 1000)) }
         frames += 1; frameTime += dt; worst = max(worst, dt)
         if dt > 1.0 / 45 { slow += 1 }
         if frameTime >= 10 {
             let heat = ["正常", "温热", "偏热", "过热"][min(3, ProcessInfo.processInfo.thermalState.rawValue)]
             debugLog(String(format: "MJ 每帧计算最久 %.1f 毫秒，动作跳变 %d / %d", costly * 1000, RealCharacter.pops, RealCharacter.checked)); costly = 0
-            debugLog(String(format: "MJ fps %.1f 画布 %.0fx%.0f worst %.0fms slow %d people %.2fms heat %@", Double(frames) / frameTime, view?.pixels.width ?? 0, view?.pixels.height ?? 0, worst * 1000, slow, bodyCost / Double(frames) * 1000, heat))
+            debugLog(String(format: "MJ fps %.1f 画布 %.0fx%.0f worst %.0fms slow %d people %.2fms heat %@ 显卡 %.1fms 合并 %d 张 %d 块", Double(frames) / frameTime, view?.pixels.width ?? 0, view?.pixels.height ?? 0, worst * 1000, slow, bodyCost / Double(frames) * 1000, heat, view?.gpuTime() ?? 0, factory.batches.merged, factory.batches.count))
             frames = 0; frameTime = 0; worst = 0; bodyCost = 0; slow = 0
         }
     }
@@ -164,11 +177,21 @@ final class TableScene {
     /// 搭房间：贴图在后台画，实体在主线程建。
     func buildRoom() async {
         guard room == nil else { return }
+        let t0 = CFAbsoluteTimeGetCurrent()
+        // 房间和四个人同时载入
+        let res = looks
+        async let r0 = RealCharacter.load(seat: 0, look: res[0], parent: root)
+        async let r1 = RealCharacter.load(seat: 1, look: res[1], parent: root)
+        async let r2 = RealCharacter.load(seat: 2, look: res[2], parent: root)
+        async let r3 = RealCharacter.load(seat: 3, look: res[3], parent: root)
         let handles = await RoomBuilder.build()
+        debugLog(String(format: "MJ 房间 %.2f 秒", CFAbsoluteTimeGetCurrent() - t0))
         room = handles
         if let env = handles.environment {
             iblSource.components.set(ImageBasedLightComponent(source: .single(env), intensityExponent: Self.iblExponent))
             root.addChild(iblSource)
+            peopleSource.components.set(ImageBasedLightComponent(source: .single(env), intensityExponent: Self.peopleExponent))
+            root.addChild(peopleSource)
         }
         root.addChild(handles.root)
         for _ in 0..<2 {
@@ -180,12 +203,6 @@ final class TableScene {
         dice[1].position = [0.014, 0.008, -0.004]
 
         // 四位牌友入座
-        // 四个人同时加载
-        let res = looks
-        async let r0 = RealCharacter.load(seat: 0, look: res[0], parent: root)
-        async let r1 = RealCharacter.load(seat: 1, look: res[1], parent: root)
-        async let r2 = RealCharacter.load(seat: 2, look: res[2], parent: root)
-        async let r3 = RealCharacter.load(seat: 3, look: res[3], parent: root)
         let loaded = await [r0, r1, r2, r3]
         for s in 0..<4 {
             let fp = s == humanSeat && cameraMode.isFirstPerson
@@ -199,7 +216,7 @@ final class TableScene {
         receiveLight(handles.root)
         root.addChild(sticks)
         setTable(hand: Pref.handWash)
-        for c in characters { receiveLight(c.body) }
+        for c in characters { lightPerson(c.body) }
         await wearOwnFace(humanSeat)
         buildSideTables()
         var last = animator.time
@@ -209,9 +226,19 @@ final class TableScene {
             last = now
             let t0 = self.logFrames ? CFAbsoluteTimeGetCurrent() : 0
             self.lounge?.before(dt)
+            #if targetEnvironment(simulator)
+            if Shoot.gaze { for c in self.characters { c.lookTarget = self.camera.position + [0, 0.05, 0] } }
+            #endif
+            #if targetEnvironment(simulator)
+            if !Shoot.frozen { for c in self.characters { c.update(dt: dt) } }
+            #else
             for c in self.characters { c.update(dt: dt) }
+            #endif
             self.lounge?.after()
             if self.logFrames { self.bodyCost += CFAbsoluteTimeGetCurrent() - t0 }
+            #if targetEnvironment(simulator)
+            Shoot.tick(self); if let d = Shoot.cam { self.camera.transform = d.0; self.camera.camera.fieldOfViewInDegrees = d.1; self.refreshFaces(); self.fidget(now); return true }
+            #endif
             if self.cameraMode == .free, !self.showcaseOn, Self.debugCamera == nil { if Self.patrolling { self.patrol(dt) }; self.flyFree(dt) }
             let fov = self.camera.camera.fieldOfViewInDegrees, goal = self.fitted(self.fovGoal)
             if abs(fov - goal) > 0.02 { self.camera.camera.fieldOfViewInDegrees = fov + (goal - fov) * min(1, dt * 4.5) }
@@ -237,7 +264,7 @@ final class TableScene {
             animator.stop(before.effectors[side])
             c.effectors[side].position = before.effectors[side].position
         }
-        receiveLight(c.body)
+        lightPerson(c.body)
         characters[seat] = c
         before.leave()
         lounge?.replaced(seat)
@@ -265,6 +292,8 @@ final class TableScene {
     /// 为一套牌建实体（每种玩法的牌数不同）。
     func prepareTiles(_ allTiles: [Tile]) async {
         await factory.prepareFaces(kinds: Array(Set(allTiles.map(\.kind))))
+        factory.forget()
+        if factory.batches.root.parent == nil { tilesRoot.addChild(factory.batches.root) }
         // 上一桌（或者主页）的牌还在动画里：停掉，座位清空，不然会去挪新牌
         for s in 0..<4 where s < characters.count { settle(s) }
         seats = Array(repeating: SeatModel(), count: 4)
@@ -307,8 +336,8 @@ final class TableScene {
         let mine = seats[humanSeat].hand + (seats[humanSeat].drawn.map { [$0] } ?? [])
         var best: (Int, Float)?
         for t in mine {
-            guard let e = entities[t.id], e.isEnabled else { continue }
-            let o = e.convert(position: ray.origin, from: nil), d = e.convert(direction: ray.direction, from: nil), b = e.visualBounds(relativeTo: e)
+            guard let e = entities[t.id], e.position.y > Dim.tableY - 0.05 else { continue }
+            let o = e.convert(position: ray.origin, from: nil), d = e.convert(direction: ray.direction, from: nil), b = (min: SIMD3<Float>(-Dim.tileW, -Dim.tileH, -Dim.tileD) / 2, max: SIMD3<Float>(Dim.tileW, Dim.tileH, Dim.tileD) / 2)
             // 稍微放大一点，好点
             let lo = (b.min - 0.0015 - o) / d, hi = (b.max + 0.0015 - o) / d
             let near = simd_reduce_max(simd_min(lo, hi)), far = simd_reduce_min(simd_max(lo, hi))
@@ -369,7 +398,7 @@ final class TableScene {
         var now: [Int: TileKind] = [:]
         for id in show { if let k = tiles[id]?.kind, !k.isHidden { now[id] = k } }
         for id in Set(now.keys).union(shownFaces.keys) where now[id] != shownFaces[id] {
-            if let e = entities[id] { factory.setFace(e, now[id]) }
+            if let e = entities[id] { factory.setFace(e, id: id, now[id], all: entities) }
         }
         shownFaces = now
     }
@@ -409,7 +438,7 @@ final class TableScene {
     /// 按骰子点数开门：从庄家起逆时针数到第 n 家，从他牌墙右端数 n 墩处开始摸。
     /// 调试：牌墙应该只从头尾两端变少，返回中间不该缺的位置。
     func wallHoles() -> [Int] {
-        let here = wallOrder.map { id -> Bool in
+        let here = wallOrder.filter { !openIDs.contains($0) }.map { id -> Bool in       // 翻开的金、宝留在原处，不算
             guard let e = entities[id], let w = wallTransforms[id] else { return false }
             return simd_length(e.position - w.translation) < 0.012
         }
@@ -417,6 +446,14 @@ final class TableScene {
         return (a...z).filter { !here[$0] && $0 > a + 1 && $0 < z - 2 }
     }
     private(set) var wallOrder: [Int] = []
+    /// 调试：牌墙里每一张该在还是该没了，跟引擎逐张对。翻开的指示牌留在原处，不算。
+    func wallMismatch(_ w: Wall) -> [Int] {
+        w.tiles.indices.filter { i in
+            let id = w.tiles[i].id
+            guard !openIDs.contains(id), let e = entities[id], let t = wallTransforms[id] else { return false }
+            return (simd_length(e.position - t.translation) < 0.012) == w.taken[i]
+        }
+    }
 
     func buildWall(tiles wallTiles: [Tile], dealer: Int, dice: [Int]) {
         wallOrder = wallTiles.map(\.id)
@@ -611,18 +648,17 @@ final class TableScene {
 
     func setWinds(dealer: Int) {
         guard let room else { return }
-        let names = ["东", "南", "西", "北"]
-        for s in 0..<4 {
-            let w = (s - dealer + 4) % 4
-            let img = ProceduralTextures.label(names[w], size: CGSize(width: 96, height: 96), fontSize: 70,
-                                                 color: w == 0 ? UIColor(red: 1, green: 0.35, blue: 0.25, alpha: 1) : UIColor(white: 0.9, alpha: 1),
-                                                 background: UIColor(white: 0.06, alpha: 1))
-            if let tex = ProceduralTextures.texture(img) {
-                var m = UnlitMaterial()
-                m.color = .init(tint: .white, texture: .init(tex))
-                room.windLabels[s].model?.materials = [m]
-            }
-        }
+        for s in 0..<4 { if let m = Self.windSigns[(s - dealer + 4) % 4] { room.windLabels[s].model?.materials = [m] } }
+    }
+    /// 四块风牌只画一次。
+    private static let windSigns: [UnlitMaterial?] = ["东", "南", "西", "北"].enumerated().map { w, n in
+        let img = ProceduralTextures.label(n, size: CGSize(width: 96, height: 96), fontSize: 70,
+                                           color: w == 0 ? UIColor(red: 1, green: 0.35, blue: 0.25, alpha: 1) : UIColor(white: 0.9, alpha: 1),
+                                           background: UIColor(white: 0.06, alpha: 1))
+        guard let tex = ProceduralTextures.texture(img) else { return nil }
+        var m = UnlitMaterial()
+        m.color = .init(tint: .white, texture: .init(tex))
+        return m
     }
 
     func setTurn(_ seat: Int?) {
@@ -630,12 +666,10 @@ final class TableScene {
         guard let room else { return }
         for (s, l) in room.turnLights.enumerated() {
             let on = s == seat
-            var m = UnlitMaterial(color: on ? UIColor(red: 1.0, green: 0.62, blue: 0.15, alpha: 1)
-                                             : UIColor(red: 0.22, green: 0.10, blue: 0.03, alpha: 1))
-            m.blending = .opaque
-            l.model?.materials = [m]
+            l.model?.materials = [on ? Self.lampOn : Self.lampOff]
         }
     }
+    private static let lampOn = UnlitMaterial(color: UIColor(red: 1.0, green: 0.62, blue: 0.15, alpha: 1)), lampOff = UnlitMaterial(color: UIColor(red: 0.22, green: 0.10, blue: 0.03, alpha: 1))
 
     /// 掷骰：镜头推近骰仓，庄家伸手按骰子键，骰子在罩子里翻滚停下，镜头再收回。
     func rollDice(_ values: [Int], dealer: Int = 0, byHand flick: SIMD2<Float>? = nil) async {

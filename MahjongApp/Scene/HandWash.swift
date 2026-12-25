@@ -50,7 +50,9 @@ extension TableScene {
         var last = t0, noise: Float = 0
         let phases = (0..<8).map { _ in Float.random(in: 0...(2 * .pi)) }
         let speeds = (0..<8).map { k in Float.random(in: 4.6...6.4) * (k % 2 == 0 ? 1 : -1) }
-        var hands = [SIMD2<Float>](repeating: .zero, count: 8)
+        // 从手现在待的地方伸过去，别一上来就瞬移到圈上
+        var hands = [SIMD2<Float>](repeating: .zero, count: 8), height = [Float](repeating: top + Dim.tileD + 0.016, count: 8)
+        for s in 0..<min(4, characters.count) { for side in 0..<2 { let e = characters[s].effectors[side].position; hands[s * 2 + side] = [e.x, e.z]; height[s * 2 + side] = e.y } }
         var turns = [Float](repeating: 0, count: 8), nextLook = [Double](repeating: 0, count: 4)
         let minimum = 5.2, longest = 14.0
         await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
@@ -77,10 +79,12 @@ extension TableScene {
                         let w = q.act(local)
                         var goal = SIMD2(w.x, w.z)
                         goal = simd_clamp(goal, SIMD2(repeating: -0.37), SIMD2(repeating: 0.37))
-                        let old = hands[k] == .zero ? goal : hands[k]
-                        hands[k] = old + (goal - old) * min(1, dt * 16)
+                        let old = hands[k], u = min(1, t / 0.7), ease = u * u * (3 - 2 * u)
+                        hands[k] = old + (goal - old) * min(1, dt * (0.8 + 15.2 * ease))
                         hv[k] = (hands[k] - old) / dt
-                        c.effectors[side].position = [hands[k].x, top + Dim.tileD + 0.016 + 0.004 * sin(a * 2), hands[k].y]
+                        let low = top + Dim.tileD + 0.016 + 0.004 * sin(a * 2)
+                        height[k] += (max(low, low + 0.05 * (1 - ease)) - height[k]) * min(1, dt * (1.5 + 14.5 * ease))      // 先悬着伸过去，再落到牌上
+                        c.effectors[side].position = [hands[k].x, height[k], hands[k].y]
                     }
                     if now > nextLook[s] {                                                       // 多半看着手里，时不时抬头跟人搭句话
                         nextLook[s] = now + .random(in: 0.9...2.2)

@@ -38,7 +38,7 @@ struct RootView: View {
     @State private var variant = Pref.lastVariant ?? .sichuanBloodBattle
     @State private var lastDrag: CGSize = .zero
     @State private var lastMagnify: CGFloat = 1
-    @AppStorage("renderWidth") private var renderWidth = 0
+    @AppStorage("renderWidth") private var renderWidth = -1
     @AppStorage("frameRate") private var frameRate = 60
     @AppStorage("coolDown") private var coolDown = true
     @Environment(\.scenePhase) private var phase
@@ -51,12 +51,14 @@ struct RootView: View {
             .ignoresSafeArea()
             // 用整窗坐标：本地坐标会漏掉刘海那侧的安全区，点牌就偏了
             .gesture(SpatialTapGesture(coordinateSpace: .global).onEnded { v in
+                scene.view?.wake()
                 if let c = controller, let id = scene.tile(at: v.location) { c.tapTile(id) }
             })
             .simultaneousGesture(
                 DragGesture(minimumDistance: 8, coordinateSpace: .global)
                     .onChanged { v in
                         guard controller != nil else { return }
+                        scene.view?.wake()
                         let screen = scene.view?.bounds.size ?? UIScreen.main.bounds.size
                         if scene.washing {
                             scene.rub([Float(v.location.x / screen.width), Float(v.location.y / screen.height)], aspect: Float(screen.width / screen.height))
@@ -83,7 +85,7 @@ struct RootView: View {
             )
             .accessibilityHidden(panel != nil || splash)
 
-            if let c = controller {
+            if let c = controller, env["MJ_CLEAN"] == nil {          // MJ_CLEAN：拍人物时牌局界面也不要
                 FitScale { HUDView(controller: c, onExit: { leaveTable() }, onSettings: { panel = .settings }, onAgain: again) }
                     .transition(.opacity)
             } else if walking {
@@ -155,6 +157,8 @@ struct RootView: View {
             scene.cover = friend
             if env["MJ_ONLINE"] != nil || env["MJ_PANEL"] != nil || RoomLink.unfinished { gate = false }      // 直接回桌、调试：不等点击
             await scene.startLobby(attract: gate)
+            // 着色器多半一两秒就好，等它一下，免得人物当面换样子；超过两秒半就不等了
+            for _ in 0..<50 where !RealCharacter.dressed { try? await Task.sleep(for: .seconds(0.05)) }
             ready = true
             if RoomLink.unfinished, env["MJ_ONLINE"] == nil, env["MJ_PANEL"] == nil { panel = .online; link.connect() }      // 上次没打完，直接回桌
             if let o = env["MJ_ONLINE"] {                                         // 调试：create:玩法 开房；join:文件 读房号加入
@@ -190,6 +194,7 @@ struct RootView: View {
     private func cool() {
         let k: CGFloat
         switch ProcessInfo.processInfo.thermalState {
+        case .fair: k = 0.88          // 刚有点温就先收一点，别等烫了再说
         case .serious: k = 0.75
         case .critical: k = 0.6
         default: k = 1

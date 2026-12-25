@@ -19,7 +19,7 @@ struct SettingsPanel: View {
     @AppStorage("oneTap") private var oneTap = false
     @AppStorage("showWaits") private var showWaits = true
     @AppStorage("haptics") private var haptics = true
-    @AppStorage("renderWidth") private var renderWidth = 0
+    @AppStorage("renderWidth") private var renderWidth = -1
     @AppStorage("frameRate") private var frameRate = 60
     @AppStorage("coolDown") private var coolDown = true
     @AppStorage("chatter") private var chatter = true
@@ -99,17 +99,15 @@ struct SettingsPanel: View {
         case 3840: return frameRate == 120 ? "3840 像素宽。4K 加 120 帧非常费电，机身会明显发热" : "3840 像素宽，比屏幕还细，边缘最干净，费电"
         case 1280: return "1280 像素宽，最省电"
         case 1920: return "1920 像素宽，看着差不多，省电不少"
-        default: return "跟屏幕一样细"
+        case -1: return "按机型挑，清楚又不烫手"
+        default: return "跟屏幕一样细，比自动费电"
         }
     }
 
     private static let mit = "Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions: The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software. THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE."
     private var credits: String {
-        "王叔：“Indian Man in suit”，作者 Nodeaxis Interactive，CC BY 4.0（有改动：换算表情骨骼、调整西装颜色）。sketchfab.com/3d-models/indian-man-in-suit-985dd9756d89464b9380414b5b12d8aa\n\n"
-        + "小紫、阿杰等 24 位，以及走路、坐下、聊天等真人动作：Microsoft Rocketbox Avatar Library，版权所有 (c) 2020 Microsoft，MIT 协议（有改动：压缩贴图、挑选表情、加了捏脸）。github.com/microsoft/Microsoft-Rocketbox\n\n" + Self.mit + "\n\n"
-        + "桃子的头：“Lolipop women”，李姐的头：“Japan Women in swimwear”，作者 YØD，CC BY 4.0（有改动：只取头部，去掉棒棒糖，接到生成的身体上）。sketchfab.com/3d-models/477a0017d9ee4a2792176ef45f2b73cc　sketchfab.com/3d-models/7c430952faaa4b09801b13f13fbd989f\n\n"
+        "全部 28 位，以及走路、坐下、聊天等真人动作：Microsoft Rocketbox Avatar Library，版权所有 (c) 2020 Microsoft，MIT 协议（有改动：烘焙阴影、加毛孔凹凸、眼睛和部分头发换色、压缩贴图、挑选表情、加了捏脸）。github.com/microsoft/Microsoft-Rocketbox\n\n" + Self.mit + "\n\n"
         + "人声：由 Kokoro-82M-v1.1-zh（hexgrad）和 CosyVoice-300M-SFT（FunAudioLLM）生成，均为 Apache License 2.0。\n\n"
-        + "授权全文：creativecommons.org/licenses/by/4.0\n\n其余身体和衣服由 MakeHuman / MPFB 生成，素材为 CC0。"
     }
 
     private func line<C: View>(_ t: String, _ sub: String, @ViewBuilder _ c: () -> C) -> some View {

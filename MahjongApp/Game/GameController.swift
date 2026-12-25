@@ -59,7 +59,11 @@ final class GameController {
 
     // 界面状态
     var loading = true
-    var phase: HumanPhase = .waiting
+    var phase: HumanPhase = .waiting {
+        didSet {          // 牌局停下来等你想、等你看结算时，画面可以省着点画
+            if case .waiting = phase { scene.pausing = false } else if case .dice = phase { scene.pausing = false } else { scene.pausing = true }
+        }
+    }
     var callouts: [Callout] = []
     var floats: [ScoreFloat] = []
     var bubbles: [Bubble] = []
@@ -86,6 +90,8 @@ final class GameController {
     var dealer = 0
     var turnSeat: Int?
     var wallRemaining = 0
+    /// 东北：这局的宝定了没有。
+    @ObservationIgnored private var treasured = false
     var missingSuits: [Suit?] = [nil, nil, nil, nil]
     var wonSeats: Set<Int> = []
     var exchangeSelection: Set<Int> = []
@@ -146,6 +152,7 @@ final class GameController {
 
     func start() {
         guard loopTask == nil else { return }
+        scene.pausing = false          // 上一桌可能停在“等你出牌”时离开的
         loopTask = Task { [weak self] in
             guard let self else { return }
             SoundEngine.shared.start()
@@ -241,6 +248,7 @@ final class GameController {
                 clearAsk()
                 handNumber = t.start.handNumber; dealer = t.start.dealer; roundWind = t.start.roundWind; wallRemaining = t.wallRemaining
                 scores = sc; netWaits = w
+                treasured = t.seats.contains(where: \.ready)
                 missingSuits = t.seats.map(\.missing)
                 wonSeats = Set(t.seats.indices.filter { t.seats[$0].won }); readySeats = Set(t.seats.indices.filter { t.seats[$0].ready })
                 keyTiles = []
@@ -359,8 +367,9 @@ final class GameController {
         while !Task.isCancelled {
             await play(events)
             if ProcessInfo.processInfo.environment["MJ_PLAY"] != nil, !Task.isCancelled, case .turn = game.pending {      // 调试：桌上的牌必须和引擎里的一致
-                let holes = scene.wallHoles()
-                if !holes.isEmpty { debugLog("MJ HOLES 单机 第\(handNumber)局 余\(wallRemaining) \(holes)") }
+                let odd = scene.wallMismatch(game.wall).filter { !(treasured && game.treasure == game.wall.tiles[$0].kind) }      // 宝扣在原处
+                if !odd.isEmpty { debugLog("MJ HOLES 单机 第\(handNumber)局 牌墙跟引擎对不上 \(odd)") }
+                if game.wall.remaining != wallRemaining { debugLog("MJ HOLES 单机 第\(handNumber)局 余几张不对 显示 \(wallRemaining) 实际 \(game.wall.remaining)") }
                 for s in 0..<4 where !game.players[s].hasWon {
                     let a = Set(game.players[s].hand.map(\.id)), m = scene.seats[s], b = Set((m.hand + (m.drawn.map { [$0] } ?? [])).map(\.id))
                     if a != b { debugLog("MJ MISMATCH seat \(s) 少 \(a.subtracting(b)) 多 \(b.subtracting(a))") }
@@ -879,6 +888,7 @@ final class GameController {
                 keyTiles = info.wildKind.map { [KeyTile(label: rules.scoring == .hangzhou ? "财神" : "癞子", kind: $0)] } ?? []
                 readySeats = []
                 wallRemaining = info.wallTiles.count - rules.deadWallSize
+                treasured = false
                 phase = .waiting
                 scene.setWinds(dealer: info.dealer)
                 scene.setTurn(nil)
@@ -948,6 +958,8 @@ final class GameController {
                 callout(seat, text)
                 turnSeat = seat
                 scene.setTurn(seat)
+                scene.react(seat, ["smile", "smirk"], after: 0.3, chance: 0.6)
+                scene.react(from, ["scorn", "blank", "hmm"], after: 0.5, chance: 0.45)
                 await scene.animateClaim(seat: seat, meld: meld, from: from)
 
             case .kongDeclared(let seat, let meld):
@@ -960,6 +972,11 @@ final class GameController {
                 break
 
             case .indicatorRevealed(let kind, let tile, let target):
+                if kind == .gold, rules.isBonus(tile.kind) {          // 福州开金翻到花：放一边，再翻下一张
+                    wallRemaining -= 1
+                    await scene.animateIndicator(tile, aside: true)
+                    continue
+                }
                 switch kind {
                 case .dora: keyTiles.append(KeyTile(label: "宝牌", kind: target))
                 case .gold: scene.wildKind = target; keyTiles = [KeyTile(label: "金", kind: target)]; wallRemaining -= 1
@@ -971,6 +988,8 @@ final class GameController {
 
             case .readyDeclared(let seat):
                 readySeats.insert(seat)
+                scene.react(seat, ["smirk", "smile"], after: 0.2, seconds: 2.4)
+                for s in 0..<4 where s != seat { scene.react(s, ["doubt", "hmm", "grit"], after: .random(in: 0.4...1.2), chance: 0.5) }
                 callout(seat, readyWord)
                 say(rules.scoring == .riichi ? "riichi" : rules.scoring == .shanghai ? "qiao" : "ready", seat: seat)
                 await scene.animateReady(seat: seat, stick: rules.scoring == .riichi)
@@ -988,6 +1007,7 @@ final class GameController {
                 try? await Task.sleep(for: .seconds(0.6))
 
             case .treasureSet(let seat, let kind):
+                if !treasured { treasured = true; wallRemaining -= 1 }          // 头一个报听的人定宝，从牌尾扣下一张，不能再摸了
                 if seat == humanSeat { keyTiles = [KeyTile(label: "宝", kind: kind)] } else { callout(seat, "看宝", big: false) }
 
             case .won(let record):

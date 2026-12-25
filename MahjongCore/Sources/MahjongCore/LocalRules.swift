@@ -252,7 +252,10 @@ extension MahjongGame {
             var out: [GameEvent] = []
             while let t = wall.drawBack()?.tile {
                 indicators = [t]
-                if rules.isBonus(t.kind) { continue }           // 翻到花就再翻
+                if rules.isBonus(t.kind) {                       // 翻到花就再翻；也要告诉桌上，不然那张花还扣在牌墙里
+                    out.append(.indicatorRevealed(kind: .gold, tile: t, target: t.kind))
+                    continue
+                }
                 wildKind = t.kind
                 out.append(.indicatorRevealed(kind: .gold, tile: t, target: t.kind))
                 break

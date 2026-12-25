@@ -309,8 +309,9 @@ struct RankView: View {
     let online: Bool
     var body: some View {
         let total = log.totals, order = (0..<4).sorted { total[$0] > total[$1] }, t = log.tallies
-        VStack(alignment: .leading, spacing: 8) {
-            ForEach(Array(order.enumerated()), id: \.element) { k, s in
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(order, id: \.self) { s in
+                let k = total.filter { $0 > total[s] }.count          // 分一样就并列
                 HStack(spacing: 14) {
                     Text("\(k + 1)").font(.system(size: 30, weight: .black)).monospacedDigit().foregroundStyle(k == 0 ? Flat.red : Flat.ink.opacity(0.35)).frame(width: 30)
                     VStack(alignment: .leading, spacing: 2) {
@@ -324,7 +325,7 @@ struct RankView: View {
                         Text("剩 \(total[s])").font(.system(size: 12, weight: .semibold)).monospacedDigit().foregroundStyle(Flat.sub)
                     }
                 }
-                .padding(.horizontal, 16).frame(height: 50).background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Flat.card).overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Flat.blue, lineWidth: s == 0 ? 2 : 0)))
+                .padding(.horizontal, 16).frame(height: 47).background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Flat.card).overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Flat.blue, lineWidth: s == 0 ? 2 : 0)))
                 .accessibilityElement(children: .combine)
             }
             if log.hands.isEmpty { Text("一局都没打完，没有账可算。").font(.system(size: 14, weight: .semibold)).foregroundStyle(Flat.sub) } else { Curve(log: log, names: names) }

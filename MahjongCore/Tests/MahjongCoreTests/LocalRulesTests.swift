@@ -112,4 +112,24 @@ final class LocalRulesTests: XCTestCase {
         XCTAssertNotNil(ev(.guiyang, "456m789m22p34p5p", melds: [meld(.kong(.exposed), "1111m")]))
         XCTAssertEqual(ev(.guiyang, "1133557799m2244m")?.pointsPerPayer, 20)
     }
+
+    /// 开局时从牌墙拿走的每一张，都要有事件告诉桌面，不然画面上那张牌还留在牌墙里（福州开金翻到花就漏过）。
+    func testEveryTakenTileIsAnnounced() {
+        for v in VariantID.allCases {
+            for seed in 0..<60 {
+                let g = MahjongGame(rules: .preset(v), seed: UInt64(seed), names: ["a", "b", "c", "d"], dealer: 0)
+                var told = Set<Int>()
+                for e in g.startHand() {
+                    switch e {
+                    case .dealt(_, let t): told.formUnion(t.map(\.id))
+                    case .drew(_, let t, _): told.insert(t.id)
+                    case .indicatorRevealed(let k, let t, _) where k != .dora: told.insert(t.id)
+                    default: break
+                    }
+                }
+                let taken = Set(g.wall.tiles.indices.filter { g.wall.taken[$0] }.map { g.wall.tiles[$0].id })
+                XCTAssertEqual(told, taken, "\(v) 种子 \(seed)")
+            }
+        }
+    }
 }

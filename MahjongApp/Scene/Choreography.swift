@@ -87,6 +87,10 @@ extension TableScene {
         if !isFirstPerson(seat) { await animator.wait(Double.random(in: 0.03...0.08)) }
         waited = 0                                    // 手真碰到牌了才拿起来走
         while waited < 0.27, c.reachGap(side) > 0.035, !Task.isCancelled { await animator.wait(0.03); waited += 0.03 }
+        #if targetEnvironment(simulator)
+        debugLog(String(format: "MJ GRAB %.2f 座位%d 手%d 差 %.0f 目标 %.2f %.2f %.2f 弯 %.2f", animator.time, seat, side, c.reachGap(side) * 1000, Self.seatRotation(seat).inverse.act(p).x, p.y, Self.seatRotation(seat).inverse.act(p).z, (c as? RealCharacter)?.stooping ?? 0))
+        if c.reachGap(side) > 0.07 { let l = Self.seatRotation(seat).inverse.act(p); debugLog(String(format: "MJ REACH 座位%d 手%d 差 %.0f 毫米 目标 %.2f %.2f %.2f", seat, side, c.reachGap(side) * 1000, l.x, l.y, l.z)) }
+        #endif
     }
 
     /// 手和牌一起移动（手拿着牌）。
@@ -127,18 +131,32 @@ extension TableScene {
         c.setRoll(side, isFirstPerson(seat) ? 0 : Float.random(in: 0.05...0.45))
         c.setRaise(side, 0)
         let h = c.effectors[side], to = c.restPoint(side)
-        animator.launch(h, to: Transform(translation: to), duration: pace(seat, h.position, to) * 1.35, arc: 0.012,
+        // 收手要从自己面前的牌墙上面越过去，不能穿过去
+        let over: Float = Self.seatRotation(seat).inverse.act(h.position).z < 0.27 ? 0.085 : 0.012
+        animator.launch(h, to: Transform(translation: to), duration: pace(seat, h.position, to) * 1.35, arc: over,
                         bow: bow(seat, side, h.position, to), ease: .reach, delay: delay)
         c.letGo(side)
     }
 
     func talk(_ seat: Int, seconds: Float) { person(seat)?.talk(seconds) }
 
-    /// 胡了的人笑着往后一靠，其余人凑过去看牌、撇嘴。
-    func smile(_ winner: Int) {
+    /// 胡了的人笑着往后一靠；点炮的懊恼，其余人凑过去看牌、撇嘴。
+    func smile(_ winner: Int, from loser: Int?) {
         for (s, c) in characters.enumerated() {
-            c.setMood(s == winner ? 1 : -0.5, seconds: s == winner ? 6 : 3)
+            if s == winner { react(s, ["laugh", "smile", "smirk"], after: 0.2, seconds: .random(in: 3...4.5)) }
+            else if s == loser { react(s, ["shock", "grit", "pity", "cry"], after: 0.25, seconds: .random(in: 2.4...3.4)) }
+            else { react(s, ["blank", "scorn", "doubt", "hmm"], after: .random(in: 0.4...1.1), seconds: .random(in: 1.8...2.8)) }
             c.setPosture(s == winner ? 0.04 : Float.random(in: 0.04...0.12), seconds: 3)
+        }
+    }
+    /// 脸上有反应：过一小会儿才上脸，每次随机挑一个。自己看不见自己，不做。
+    func react(_ s: Int, _ faces: [String], after: Double = 0.3, seconds: Float = 1.8, chance p: Float = 1) {
+        guard s < characters.count, !isFirstPerson(s), chance(p), let e = faces.compactMap(Emote.find).randomElement() else { return }
+        let c = characters[s]
+        Task { [weak self] in
+            await self?.animator.wait(after)
+            guard let self, self.characters.indices.contains(s), self.characters[s] === c else { return }
+            c.play(e, seconds: seconds)
         }
     }
 
@@ -171,6 +189,37 @@ extension TableScene {
         }
     }
 
+    /// 牌在桌子那头：坐那边的人顺手拿起来递到桌子中间，不用趴过去够。返回帮忙的人，接过牌以后让他收手。
+    private func handOver(_ seat: Int, _ group: [Entity]) async -> Int? {
+        guard !group.isEmpty, !washing, person(seat) != nil else { return nil }
+        let q = Self.seatRotation(seat), at = group.reduce(SIMD3<Float>()) { $0 + $1.position } / Float(group.count), l = q.inverse.act(at)
+        guard l.z < -0.07 || abs(l.x) > 0.25 && l.z < 0.13 else { return nil }          // 远处，或者斜对面的墙角
+        let near = (1..<4).map { (seat + $0) % 4 }.min { simd_distance(at, Self.seatRotation($0).act([0, at.y, 0.4])) < simd_distance(at, Self.seatRotation($1).act([0, at.y, 0.4])) }!
+        guard !drinking.contains(near), let helper = person(near) else { return nil }
+        settle(near)
+        // 旁边的人递到这家手边；对面的人不用探身，把牌贴着桌面推滑过来
+        let across = (near - seat + 4) % 4 == 2, flat = Dim.tileD * (group.count > 2 ? 1 : 0.5) + 0.0004
+        let top = Dim.tableY + (across ? flat : flat + 0.045), x: Float = (near - seat + 4) % 4 == 3 ? -0.06 : 0.17
+        let to = q.act([x, 0, seat == humanSeat ? 0.20 : 0.135]) + [0, top, 0], hand = across ? q.act([x, 0, -0.06]) + [0, top, 0] : to
+        await reach(near, to: at, hurry: 0.55)
+        guard !Task.isCancelled else { return near }
+        SoundEngine.shared.play(.tileSlide, seat: near, volume: 0.5)
+        helper.setRoll(1, 0.4)
+        let t = max(0.22, pace(near, at, hand) * 0.85), c = person(seat)!
+        func shifted(_ d: SIMD3<Float>) -> [(Entity, Transform)] { group.map { e in var x = e.transform; x.translation += d; return (e, x) } }
+        c.lookTarget = to
+        if across { await carry(near, tiles: shifted(hand - at), arc: 0.02, duration: t) }
+        c.setAim(to, side: 1); c.setGrip(1, 0.35)                              // 这边同时伸手去接
+        animator.launch(c.effectors[1], to: Transform(translation: to + q.act([0.02, 0.045, 0.06])), duration: 0.30, arc: 0.03, ease: .reach)
+        if across {
+            SoundEngine.shared.play(.tileSlide, seat: near, volume: 0.6)
+            for (e, tr) in shifted(to - hand) { animator.launch(e, to: tr, duration: 0.30, ease: .easeOut) }
+            relax(near)
+            await animator.wait(0.27)
+        } else { await carry(near, tiles: shifted(hand - at), arc: 0.02, duration: t) }
+        return near
+    }
+
     // MARK: 起牌、理牌
 
     /// 起牌：轮到谁，谁伸手去牌墙拿两墩（4 张）。
@@ -183,8 +232,10 @@ extension TableScene {
             return (e, tr)
         }
         guard !group.isEmpty else { return }
+        let helper = await handOver(seat, group.map(\.0))
         let from = group.reduce(SIMD3<Float>()) { $0 + $1.0.position } / Float(group.count)
         await reach(seat, to: from, hurry: 0.74)
+        if let helper { relax(helper) }
         SoundEngine.shared.play(.tileSlide, seat: seat)
         person(seat)?.setRoll(1, 0.5)
         await carry(seat, tiles: group, arc: 0.045, duration: pace(seat, from, group[0].1.translation) * 0.78)
@@ -264,7 +315,9 @@ extension TableScene {
         seats[seat].drawn = tile
         guard let e = entities[tile.id], let tr = targets(for: seat)[tile.id] else { return }
         attract(e.position, except: seat)
+        let helper = await handOver(seat, [e])
         await reach(seat, to: e.position)
+        if let helper { relax(helper) }
         SoundEngine.shared.play(.tileSlide, seat: seat)
         guard let c = person(seat) else { await animator.move(e, to: tr, duration: 0.3); return }
         let first = isFirstPerson(seat), q = Self.seatRotation(seat), slow = c.habit.tempo
@@ -597,7 +650,8 @@ extension TableScene {
     // MARK: 各地玩法的特有动作
 
     /// 牌墙里翻开一张指示牌（宝牌、开金、赖子、翻鸡）：离得最近的人伸手翻。
-    func animateIndicator(_ tile: Tile) async {
+    /// aside = 翻到的不算数（花牌），挪到牌墙外侧放着。
+    func animateIndicator(_ tile: Tile, aside: Bool = false) async {
         guard let e = entities[tile.id] else { return }
         let p = e.position
         let s = (0..<4).max { Self.seatRotation($0).inverse.act(p).z < Self.seatRotation($1).inverse.act(p).z } ?? 0
@@ -607,6 +661,7 @@ extension TableScene {
         facesDirty = true
         var up = e.transform
         up.rotation = Self.seatRotation(s) * Self.faceUp
+        if aside { let q = Self.seatRotation(s), l = q.inverse.act(p); up.translation = q.act([l.x, 0, 0.346]) + [0, Dim.tableY + Dim.tileD / 2 + 0.0003, 0] }
         await animator.move(e, to: up, duration: 0.28, arc: 0.045)
         SoundEngine.shared.play(.clack, seat: s, volume: 0.8)
         for side in 0..<2 { relax(s, side: side) }
@@ -779,7 +834,7 @@ extension TableScene {
         m.drawn = nil
         m.winTiles.append(record.tile)
         seats[s] = m
-        smile(s)
+        smile(s, from: record.fromSeat)
         if let e = entities[record.tile.id], let tr = targets(for: s)[record.tile.id] {
             await reach(s, to: e.position, arc: 0.03, hurry: 0.85)
             var up = tr
@@ -816,7 +871,9 @@ extension TableScene {
             let x = (Float(k) - Float(list.count - 1) / 2) * (Dim.tileW + 0.005)
             let down = world(seat, [x, Dim.tileD / 2 + 0.0003, 0.245], Self.faceDown)
             attract(down.translation, except: seat)
+            let helper = await handOver(seat, [e])
             await reach(seat, to: e.position, hurry: 0.85)
+            if let helper { relax(helper) }
             SoundEngine.shared.play(.tileSlide, seat: seat)
             await carry(seat, tile: e, to: down, arc: 0.05)
             horses.append(t)

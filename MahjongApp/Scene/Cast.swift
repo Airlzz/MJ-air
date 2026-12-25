@@ -2,19 +2,19 @@ import Foundation
 
 /// 能坐上牌桌的人。
 struct Persona: Identifiable, Equatable {
-    let id: String              // 文件名去掉前缀
+    let id: String              // 联机和存档里用的编号，不能改
     let name, note: String
     let woman: Bool
     let voice: String
-    /// 早先的四位没有整套表情形变，只能笑、苦脸、眨眼，也不能捏脸。
-    var classic = false
-    var file: String { classic ? id : "p_" + id }
+    /// 模型文件；不写就跟编号一样。最早四位换过真人模型，编号留着，旧存档和旧版本的朋友照样认得。
+    var model: String? = nil
+    var file: String { "p_" + (model ?? id) }
 
     static let all: [Persona] = [
-        Persona(id: "seat0_pink", name: "桃子", note: "粉头发，手气旺", woman: true, voice: "meimei", classic: true),
-        Persona(id: "seat1_suit", name: "王叔", note: "打牌也穿西装", woman: false, voice: "dashu", classic: true),
-        Persona(id: "seat2_yuki", name: "李姐", note: "头发比牌花", woman: true, voice: "ajie", classic: true),
-        Persona(id: "seat3_qiang", name: "阿强", note: "输了怪风水", woman: false, voice: "xiaoge", classic: true),
+        Persona(id: "seat0_pink", name: "桃子", note: "粉头发，手气旺", woman: true, voice: "meimei", model: "taozi"),
+        Persona(id: "seat1_suit", name: "王叔", note: "打牌也穿西装", woman: false, voice: "dashu", model: "wangshu"),
+        Persona(id: "seat2_yuki", name: "李姐", note: "输赢都笑，算账最快", woman: true, voice: "ajie", model: "lijie"),
+        Persona(id: "seat3_qiang", name: "阿强", note: "输了怪风水", woman: false, voice: "xiaoge", model: "aqiang"),
         Persona(id: "f03", name: "小紫", note: "只留紫色的牌", woman: true, voice: "wenrou"),
         Persona(id: "f12", name: "丸子", note: "逃课来的", woman: true, voice: "meimei"),
         Persona(id: "f05", name: "粉姐", note: "人美，下手狠", woman: true, voice: "ajie"),

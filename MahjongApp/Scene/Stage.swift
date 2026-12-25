@@ -5,17 +5,18 @@ import QuartzCore
 
 /// 画面档位。分辨率按“长边多少像素”算，跟手机型号无关；帧率是上限，屏幕不支持就按屏幕来。
 struct Graphics: Equatable {
-    /// 长边像素：0 = 跟屏幕一样。
+    /// 长边像素：0 = 跟屏幕一样；-1 = 自动，1920 左右，肉眼几乎分不出，耗电少四成。
     var width: Int
     var fps: Int
 
-    static let widths: [(Int, String)] = [(1280, "720P"), (1920, "1080P"), (0, "原生"), (3840, "4K")]
+    static let widths: [(Int, String)] = [(-1, "自动"), (1280, "720P"), (1920, "1080P"), (0, "原生"), (3840, "4K")]
     static let rates: [(Int, String)] = [(30, "30"), (60, "60"), (120, "120")]
     static var maxRate: Int { UIScreen.main.maximumFramesPerSecond }
 
     /// 每个点画几个像素。
     func scale(for size: CGSize) -> CGFloat {
         let screen = UIScreen.main.scale, long = max(size.width, size.height, 1)
+        if width < 0 { return min(screen, max(1.75, min(2.05, 1920 / long))) }
         return width == 0 ? screen : min(4.6, max(0.8, CGFloat(width) / long))
     }
 }
@@ -47,15 +48,28 @@ final class StageView: UIView {
     override class var layerClass: AnyClass { CAMetalLayer.self }
     private var metal: CAMetalLayer { layer as! CAMetalLayer }
 
-    var graphics = Graphics(width: 0, fps: 60)
+    var graphics = Graphics(width: -1, fps: 60)
     var calm = false
     /// 发热时系统要求降档。
     var throttle: CGFloat = 1
     /// 屏幕尺寸变了（转屏、折叠屏开合、iPad 拉窗口）：镜头要重新摆。
     var onResize: (() -> Void)?
+    /// 桌上有没有东西在动。轮到你想牌、别的都停着时降一半帧率，牌一动、手一碰马上升回来。
+    var lively: (() -> Bool)?
+    private var awake: CFTimeInterval = 0
+    func wake() { awake = CACurrentMediaTime() + 1.5 }
     /// 每一帧画之前。
     var onFrame: ((TimeInterval) -> Void)?
 
+    private let clock = GPUClock()
+    /// 调试：上次问到现在，显卡平均每帧忙多久（毫秒）。
+    func gpuTime() -> Double { clock.take() }
+
+    #if targetEnvironment(simulator)
+    /// 调试：MJ_TALLY=文件，随时能查画了多少帧。
+    private var drawn = 0
+    private static let tally = ProcessInfo.processInfo.environment["MJ_TALLY"]
+    #endif
     private let renderer: RealityRenderer?
     private var link: CADisplayLink?
     private var before: CFTimeInterval = 0
@@ -120,7 +134,10 @@ final class StageView: UIView {
         let size = CGSize(width: (bounds.width * s).rounded(), height: (bounds.height * s).rounded())
         if metal.drawableSize != size { metal.drawableSize = size }
         var want = min(graphics.fps, Graphics.maxRate)
-        if calm || throttle < 1 { want = min(60, want) }
+        if calm || throttle < 0.8 { want = min(60, want) }
+        let now = CACurrentMediaTime()
+        if lively?() ?? true { awake = max(awake, now + 0.5) }
+        if now > awake { want = Graphics.maxRate >= 120 ? min(40, want) : min(30, want) }
         let r = CAFrameRateRange(minimum: Float(want), maximum: Float(want), preferred: Float(want))
         if link?.preferredFrameRateRange != r { link?.preferredFrameRateRange = r }
     }
@@ -129,19 +146,28 @@ final class StageView: UIView {
     /// 显卡还欠着两帧就跳过这一拍，不在主线程上干等，触摸不会被拖慢。
     fileprivate func beat(_ now: CFTimeInterval) {
         guard let renderer, bounds.width > 1, pending < 2 else { return }
+        apply()
         let dt = before == 0 ? 1.0 / 60 : min(0.25, now - before)
         guard let d = metal.nextDrawable() else { return }
         before = now
         onFrame?(dt)
+        #if targetEnvironment(simulator)
+        drawn += 1; if drawn % 10 == 0, let f = Self.tally { try? "\(drawn)".write(toFile: f, atomically: true, encoding: .utf8) }
+        #endif
         guard let out = try? RealityRenderer.CameraOutput(.singleProjection(colorTexture: d.texture)) else { return }
         pending += 1
         nonisolated(unsafe) let page = d
+        let clock = clock
         do {
-            try renderer.updateAndRender(deltaTime: dt, cameraOutput: out, whenScheduled: { _ in page.present() }, onComplete: { [weak self] _ in
+            try renderer.updateAndRender(deltaTime: dt, cameraOutput: out, whenScheduled: { _ in clock.start(); page.present() }, onComplete: { [weak self] _ in
+                clock.stop()
                 Task { @MainActor in self?.pending -= 1 }
             })
         } catch { pending -= 1 }
     }
+    #if targetEnvironment(simulator)
+    func msaa(_ on: Bool) { renderer?.cameraSettings.antialiasing = on ? .multisample4X : .none }
+    #endif
 
     /// 屏幕上一点（整窗坐标）射进场景的方向。
     func ray(at point: CGPoint) -> (origin: SIMD3<Float>, direction: SIMD3<Float>)? {
@@ -160,4 +186,13 @@ private final class Beat: NSObject {
     @MainActor @objc func tick(_ l: CADisplayLink) {
         if let view { view.beat(l.timestamp) } else { l.invalidate() }
     }
+}
+
+/// 显卡一帧画多久：从交上去到画完。
+private final class GPUClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var began = 0.0, sum = 0.0, n = 0.0
+    func start() { lock.withLock { began = CACurrentMediaTime() } }
+    func stop() { lock.withLock { sum += CACurrentMediaTime() - began; n += 1 } }
+    func take() -> Double { lock.withLock { defer { sum = 0; n = 0 }; return n > 0 ? sum / n * 1000 : 0 } }
 }

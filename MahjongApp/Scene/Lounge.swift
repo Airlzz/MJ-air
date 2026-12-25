@@ -1,5 +1,6 @@
 import RealityKit
 import UIKit
+import SwiftUI
 
 /// 主页：四个人在牌桌旁边的休息区喝茶聊天；开局时放下杯子，起身，绕过家具走到牌桌，拉开椅子坐下。
 /// 一整段都是同一个场景里连着演的，没有切换画面。
@@ -81,7 +82,6 @@ final class Lounge {
         arrange()
         let light = Entity()
         light.components.set(SpotLightComponent(color: UIColor(red: 1, green: 0.95, blue: 0.88, alpha: 1), intensity: 7500, innerAngleInDegrees: 38, outerAngleInDegrees: 74, attenuationRadius: 7))
-        light.components.set(SpotLightComponent.Shadow())
         light.look(at: [3.45, 0.6, -1.1], from: [3.1, 2.62, 0.7], relativeTo: nil)
         props.addChild(light)
 
@@ -934,9 +934,21 @@ final class Lounge {
     func cut() { let g = shot(); eye = g.eye; at = g.at; eyeV = .zero; atV = .zero; scene.camera.camera.fieldOfViewInDegrees = scene.fitted(g.fov) }
     private func shot() -> (eye: SIMD3<Float>, at: SIMD3<Float>, fov: Float) {
         guard leaving else {
-            if let f = focus { return Self.portrait(f, close: near, height: near ? scene.characters[f].mouthPoint.y + 0.085 : nil) }
+            let narrow = scene.view.map { $0.bounds.width < $0.bounds.height * 1.7 } ?? false
+            if let f = focus {
+                var p = Self.portrait(f, close: near, height: near ? scene.characters[f].mouthPoint.y + 0.085 : nil)
+                let v = simd_normalize(p.at - p.eye), right = simd_normalize(simd_cross(v, [0, 1, 0]))
+                if near, let b = scene.view?.bounds.size, b.height > 1 {
+                    // 换装面板 440 宽、贴在右边：按这块屏幕算出剩下多少，让脸落在空白处正中间
+                    let free = Float(max(0.2, 1 - 470 * FitScale<EmptyView>.factor(b) / b.width)), half = tan(scene.fitted(p.fov) * .pi / 360) * Float(b.width / b.height)
+                    let head = scene.characters[f].mouthPoint, eyes = SIMD3<Float>(head.x, p.at.y, head.z)          // 跟着真实的头，她歪一歪身子也不会出画
+                    let side = simd_normalize(simd_cross(eyes - p.eye, [0, 1, 0]))          // 横移要垂直于看她的方向，不然她一歪，方屏幕上就偏
+                    p.at = eyes + side * (1 - free * 1.08) * half * simd_length(eyes - p.eye)
+                } else if narrow { p.at += right * 0.05 }
+                return p
+            }
             var w = attract ? Self.front : Self.wide
-            if let b = scene.view?.bounds.size, b.width < b.height * 1.7 { w.fov += 6 }         // iPad、折叠屏：两边的人别被裁掉
+            if narrow { w.fov += 6 }         // iPad、折叠屏：两边的人别被裁掉
             return w
         }
         switch beat {
@@ -1012,7 +1024,11 @@ final class Lounge {
         d.positions = .init(p); d.normals = .init(n); d.primitives = .triangles(idx)
         return try? .generate(from: [d])
     }
-    static func makeCup() -> Entity {
+    /// 杯子、壶只做一次，以后都是复制：每次回主页重做一遍要停顿几十毫秒。
+    private static let cupModel = turnCup(), potModel: Entity = { let e = Entity(); shapePot(e); return e }()
+    static func makeCup() -> Entity { cupModel.clone(recursive: true) }
+    private static func buildPot(_ e: Entity) { for c in potModel.children { e.addChild(c.clone(recursive: true)) } }
+    private static func turnCup() -> Entity {
         let e = Entity()
         guard let body = lathe([[0, 0.004], [0.0105, 0.004], [0.0115, 0], [0.0135, 0.001], [0.0140, 0.005], [0.0170, 0.018], [0.0205, 0.034], [0.0232, 0.046], [0.0222, 0.0465], [0.0192, 0.034], [0.0155, 0.018], [0.0110, 0.0075], [0, 0.0065]]),
               let ring = lathe([[0.02125, 0.0372], [0.02180, 0.0396]]) else { return e }
@@ -1029,7 +1045,7 @@ final class Lounge {
     }
     /// 壶把的上端：手捏在这里。
     private static let potGrip = SIMD3<Float>(0.066, 0.066, 0), potSpout = SIMD3<Float>(-0.092, 0.068, 0)
-    private static func buildPot(_ e: Entity) {
+    private static func shapePot(_ e: Entity) {
         let clay = RoomBuilder.pbr(UIColor(red: 0.36, green: 0.17, blue: 0.10, alpha: 1), roughness: 0.42)
         func add(_ m: MeshResource?, _ p: SIMD3<Float> = .zero, _ q: simd_quatf = simd_quatf(angle: 0, axis: [0, 1, 0])) {
             guard let m else { return }

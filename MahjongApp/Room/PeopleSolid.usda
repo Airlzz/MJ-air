@@ -1,0 +1,599 @@
+#usda 1.0
+(
+    defaultPrim = "People"
+    metersPerUnit = 1
+    upAxis = "Y"
+)
+
+def Xform "People"
+{
+    def Material "Solid"
+    {
+        asset inputs:color
+        asset inputs:bump
+        asset inputs:rough
+        asset inputs:mask
+        float inputs:key = 0.55
+        float inputs:relief = 1.2
+        token outputs:mtlx:surface.connect = </People/Solid/Surface.outputs:out>
+        def Shader "n1"
+        {
+            uniform token info:id = "ND_texcoord_vector2"
+            float2 outputs:out
+        }
+        def Shader "n2"
+        {
+            uniform token info:id = "ND_image_color3"
+            asset inputs:file.connect = </People/Solid.inputs:color>
+            float2 inputs:texcoord.connect = </People/Solid/n1.outputs:out>
+            color3f outputs:out
+        }
+        def Shader "n3"
+        {
+            uniform token info:id = "ND_image_color3"
+            asset inputs:file.connect = </People/Solid.inputs:mask>
+            float2 inputs:texcoord.connect = </People/Solid/n1.outputs:out>
+            color3f outputs:out
+        }
+        def Shader "n4"
+        {
+            uniform token info:id = "ND_separate3_color3"
+            color3f inputs:in.connect = </People/Solid/n3.outputs:out>
+            float outputs:outr
+            float outputs:outg
+            float outputs:outb
+        }
+        def Shader "n5"
+        {
+            uniform token info:id = "ND_mix_float"
+            float inputs:bg = 0.32
+            float inputs:fg = 1.0
+            float inputs:mix.connect = </People/Solid/n4.outputs:outg>
+            float outputs:out
+        }
+        def Shader "n6"
+        {
+            uniform token info:id = "ND_image_vector3"
+            asset inputs:file.connect = </People/Solid.inputs:bump>
+            float2 inputs:texcoord.connect = </People/Solid/n1.outputs:out>
+            float3 outputs:out
+        }
+        def Shader "n7"
+        {
+            uniform token info:id = "ND_multiply_vector3FA"
+            float3 inputs:in1.connect = </People/Solid/n6.outputs:out>
+            float inputs:in2 = 2.0
+            float3 outputs:out
+        }
+        def Shader "n8"
+        {
+            uniform token info:id = "ND_subtract_vector3"
+            float3 inputs:in1.connect = </People/Solid/n7.outputs:out>
+            float3 inputs:in2 = (1.0, 1.0, 1.0)
+            float3 outputs:out
+        }
+        def Shader "n9"
+        {
+            uniform token info:id = "ND_separate3_vector3"
+            float3 inputs:in.connect = </People/Solid/n8.outputs:out>
+            float outputs:outx
+            float outputs:outy
+            float outputs:outz
+        }
+        def Shader "n10"
+        {
+            uniform token info:id = "ND_multiply_float"
+            float inputs:in1.connect = </People/Solid/n9.outputs:outx>
+            float inputs:in2.connect = </People/Solid.inputs:relief>
+            float outputs:out
+        }
+        def Shader "n11"
+        {
+            uniform token info:id = "ND_multiply_float"
+            float inputs:in1.connect = </People/Solid/n9.outputs:outy>
+            float inputs:in2.connect = </People/Solid.inputs:relief>
+            float outputs:out
+        }
+        def Shader "n12"
+        {
+            uniform token info:id = "ND_combine3_vector3"
+            float inputs:in1.connect = </People/Solid/n10.outputs:out>
+            float inputs:in2.connect = </People/Solid/n11.outputs:out>
+            float inputs:in3.connect = </People/Solid/n9.outputs:outz>
+            float3 outputs:out
+        }
+        def Shader "n13"
+        {
+            uniform token info:id = "ND_normalize_vector3"
+            float3 inputs:in.connect = </People/Solid/n12.outputs:out>
+            float3 outputs:out
+        }
+        def Shader "n14"
+        {
+            uniform token info:id = "ND_image_color3"
+            asset inputs:file.connect = </People/Solid.inputs:rough>
+            float2 inputs:texcoord.connect = </People/Solid/n1.outputs:out>
+            color3f outputs:out
+        }
+        def Shader "n15"
+        {
+            uniform token info:id = "ND_separate3_color3"
+            color3f inputs:in.connect = </People/Solid/n14.outputs:out>
+            float outputs:outr
+            float outputs:outg
+            float outputs:outb
+        }
+        def Shader "n16"
+        {
+            uniform token info:id = "ND_separate3_vector3"
+            float3 inputs:in.connect = </People/Solid/n13.outputs:out>
+            float outputs:outx
+            float outputs:outy
+            float outputs:outz
+        }
+        def Shader "n17"
+        {
+            uniform token info:id = "ND_tangent_vector3"
+            string inputs:space = "world"
+            float3 outputs:out
+        }
+        def Shader "n18"
+        {
+            uniform token info:id = "ND_multiply_vector3FA"
+            float3 inputs:in1.connect = </People/Solid/n17.outputs:out>
+            float inputs:in2.connect = </People/Solid/n16.outputs:outx>
+            float3 outputs:out
+        }
+        def Shader "n19"
+        {
+            uniform token info:id = "ND_bitangent_vector3"
+            string inputs:space = "world"
+            float3 outputs:out
+        }
+        def Shader "n20"
+        {
+            uniform token info:id = "ND_multiply_vector3FA"
+            float3 inputs:in1.connect = </People/Solid/n19.outputs:out>
+            float inputs:in2.connect = </People/Solid/n16.outputs:outy>
+            float3 outputs:out
+        }
+        def Shader "n21"
+        {
+            uniform token info:id = "ND_add_vector3"
+            float3 inputs:in1.connect = </People/Solid/n18.outputs:out>
+            float3 inputs:in2.connect = </People/Solid/n20.outputs:out>
+            float3 outputs:out
+        }
+        def Shader "n22"
+        {
+            uniform token info:id = "ND_normal_vector3"
+            string inputs:space = "world"
+            float3 outputs:out
+        }
+        def Shader "n23"
+        {
+            uniform token info:id = "ND_multiply_vector3FA"
+            float3 inputs:in1.connect = </People/Solid/n22.outputs:out>
+            float inputs:in2.connect = </People/Solid/n16.outputs:outz>
+            float3 outputs:out
+        }
+        def Shader "n24"
+        {
+            uniform token info:id = "ND_add_vector3"
+            float3 inputs:in1.connect = </People/Solid/n21.outputs:out>
+            float3 inputs:in2.connect = </People/Solid/n23.outputs:out>
+            float3 outputs:out
+        }
+        def Shader "n25"
+        {
+            uniform token info:id = "ND_normalize_vector3"
+            float3 inputs:in.connect = </People/Solid/n24.outputs:out>
+            float3 outputs:out
+        }
+        def Shader "n26"
+        {
+            uniform token info:id = "ND_realitykit_cameraposition_vector3"
+            string inputs:space = "world"
+            float3 outputs:out
+        }
+        def Shader "n27"
+        {
+            uniform token info:id = "ND_position_vector3"
+            string inputs:space = "world"
+            float3 outputs:out
+        }
+        def Shader "n28"
+        {
+            uniform token info:id = "ND_subtract_vector3"
+            float3 inputs:in1.connect = </People/Solid/n26.outputs:out>
+            float3 inputs:in2.connect = </People/Solid/n27.outputs:out>
+            float3 outputs:out
+        }
+        def Shader "n29"
+        {
+            uniform token info:id = "ND_normalize_vector3"
+            float3 inputs:in.connect = </People/Solid/n28.outputs:out>
+            float3 outputs:out
+        }
+        def Shader "n30"
+        {
+            uniform token info:id = "ND_dotproduct_vector3"
+            float3 inputs:in1.connect = </People/Solid/n25.outputs:out>
+            float3 inputs:in2 = (-0.6204, 0.6204, 0.4803)
+            float outputs:out
+        }
+        def Shader "n31"
+        {
+            uniform token info:id = "ND_clamp_float"
+            float inputs:in.connect = </People/Solid/n30.outputs:out>
+            float inputs:low = 0.0
+            float inputs:high = 1.0
+            float outputs:out
+        }
+        def Shader "n32"
+        {
+            uniform token info:id = "ND_smoothstep_float"
+            float inputs:in.connect = </People/Solid/n30.outputs:out>
+            float inputs:low = -0.38
+            float inputs:high = 1.0
+            float outputs:out
+        }
+        def Shader "n33"
+        {
+            uniform token info:id = "ND_mix_float"
+            float inputs:bg.connect = </People/Solid/n31.outputs:out>
+            float inputs:fg.connect = </People/Solid/n32.outputs:out>
+            float inputs:mix = 0.75
+            float outputs:out
+        }
+        def Shader "n34"
+        {
+            uniform token info:id = "ND_mix_float"
+            float inputs:bg.connect = </People/Solid/n31.outputs:out>
+            float inputs:fg.connect = </People/Solid/n32.outputs:out>
+            float inputs:mix = 0.34
+            float outputs:out
+        }
+        def Shader "n35"
+        {
+            uniform token info:id = "ND_mix_float"
+            float inputs:bg.connect = </People/Solid/n31.outputs:out>
+            float inputs:fg.connect = </People/Solid/n32.outputs:out>
+            float inputs:mix = 0.22
+            float outputs:out
+        }
+        def Shader "n36"
+        {
+            uniform token info:id = "ND_combine3_color3"
+            float inputs:in1.connect = </People/Solid/n33.outputs:out>
+            float inputs:in2.connect = </People/Solid/n34.outputs:out>
+            float inputs:in3.connect = </People/Solid/n35.outputs:out>
+            color3f outputs:out
+        }
+        def Shader "n37"
+        {
+            uniform token info:id = "ND_mix_float"
+            float inputs:bg.connect = </People/Solid/n31.outputs:out>
+            float inputs:fg.connect = </People/Solid/n32.outputs:out>
+            float inputs:mix = 0.15
+            float outputs:out
+        }
+        def Shader "n38"
+        {
+            uniform token info:id = "ND_combine3_color3"
+            float inputs:in1.connect = </People/Solid/n37.outputs:out>
+            float inputs:in2.connect = </People/Solid/n37.outputs:out>
+            float inputs:in3.connect = </People/Solid/n37.outputs:out>
+            color3f outputs:out
+        }
+        def Shader "n39"
+        {
+            uniform token info:id = "ND_mix_float"
+            float inputs:bg = 1.0
+            float inputs:fg.connect = </People/Solid/n5.outputs:out>
+            float inputs:mix = 0.85
+            float outputs:out
+        }
+        def Shader "n40"
+        {
+            uniform token info:id = "ND_mix_color3"
+            color3f inputs:bg.connect = </People/Solid/n38.outputs:out>
+            color3f inputs:fg.connect = </People/Solid/n36.outputs:out>
+            float inputs:mix.connect = </People/Solid/n4.outputs:outr>
+            color3f outputs:out
+        }
+        def Shader "n41"
+        {
+            uniform token info:id = "ND_multiply_color3"
+            color3f inputs:in1.connect = </People/Solid/n2.outputs:out>
+            color3f inputs:in2.connect = </People/Solid/n40.outputs:out>
+            color3f outputs:out
+        }
+        def Shader "n42"
+        {
+            uniform token info:id = "ND_multiply_color3"
+            color3f inputs:in1.connect = </People/Solid/n41.outputs:out>
+            color3f inputs:in2 = (1.0, 0.95, 0.88)
+            color3f outputs:out
+        }
+        def Shader "n43"
+        {
+            uniform token info:id = "ND_multiply_float"
+            float inputs:in1.connect = </People/Solid.inputs:key>
+            float inputs:in2.connect = </People/Solid/n39.outputs:out>
+            float outputs:out
+        }
+        def Shader "n44"
+        {
+            uniform token info:id = "ND_multiply_color3FA"
+            color3f inputs:in1.connect = </People/Solid/n42.outputs:out>
+            float inputs:in2.connect = </People/Solid/n43.outputs:out>
+            color3f outputs:out
+        }
+        def Shader "n45"
+        {
+            uniform token info:id = "ND_dotproduct_vector3"
+            float3 inputs:in1.connect = </People/Solid/n25.outputs:out>
+            float3 inputs:in2.connect = </People/Solid/n29.outputs:out>
+            float outputs:out
+        }
+        def Shader "n46"
+        {
+            uniform token info:id = "ND_subtract_float"
+            float inputs:in1 = 1.0
+            float inputs:in2.connect = </People/Solid/n45.outputs:out>
+            float outputs:out
+        }
+        def Shader "n47"
+        {
+            uniform token info:id = "ND_clamp_float"
+            float inputs:in.connect = </People/Solid/n46.outputs:out>
+            float inputs:low = 0.0
+            float inputs:high = 1.0
+            float outputs:out
+        }
+        def Shader "n48"
+        {
+            uniform token info:id = "ND_power_float"
+            float inputs:in1.connect = </People/Solid/n47.outputs:out>
+            float inputs:in2 = 3.5
+            float outputs:out
+        }
+        def Shader "n49"
+        {
+            uniform token info:id = "ND_mix_float"
+            float inputs:bg = 0.3
+            float inputs:fg = 0.16
+            float inputs:mix.connect = </People/Solid/n4.outputs:outr>
+            float outputs:out
+        }
+        def Shader "n50"
+        {
+            uniform token info:id = "ND_multiply_float"
+            float inputs:in1.connect = </People/Solid/n48.outputs:out>
+            float inputs:in2.connect = </People/Solid/n49.outputs:out>
+            float outputs:out
+        }
+        def Shader "n51"
+        {
+            uniform token info:id = "ND_multiply_float"
+            float inputs:in1.connect = </People/Solid/n50.outputs:out>
+            float inputs:in2.connect = </People/Solid.inputs:key>
+            float outputs:out
+        }
+        def Shader "n52"
+        {
+            uniform token info:id = "ND_multiply_float"
+            float inputs:in1.connect = </People/Solid/n51.outputs:out>
+            float inputs:in2.connect = </People/Solid/n5.outputs:out>
+            float outputs:out
+        }
+        def Shader "n53"
+        {
+            uniform token info:id = "ND_multiply_color3FA"
+            color3f inputs:in1.connect = </People/Solid/n2.outputs:out>
+            float inputs:in2.connect = </People/Solid/n52.outputs:out>
+            color3f outputs:out
+        }
+        def Shader "n54"
+        {
+            uniform token info:id = "ND_add_color3"
+            color3f inputs:in1.connect = </People/Solid/n44.outputs:out>
+            color3f inputs:in2.connect = </People/Solid/n53.outputs:out>
+            color3f outputs:out
+        }
+        def Shader "n55"
+        {
+            uniform token info:id = "ND_mix_float"
+            float inputs:bg.connect = </People/Solid/n15.outputs:outr>
+            float inputs:fg = 0.1
+            float inputs:mix.connect = </People/Solid/n4.outputs:outb>
+            float outputs:out
+        }
+        def Shader "n56"
+        {
+            uniform token info:id = "ND_multiply_float"
+            float inputs:in1.connect = </People/Solid/n55.outputs:out>
+            float inputs:in2.connect = </People/Solid/n55.outputs:out>
+            float outputs:out
+        }
+        def Shader "n57"
+        {
+            uniform token info:id = "ND_multiply_float"
+            float inputs:in1.connect = </People/Solid/n56.outputs:out>
+            float inputs:in2.connect = </People/Solid/n55.outputs:out>
+            float outputs:out
+        }
+        def Shader "n58"
+        {
+            uniform token info:id = "ND_multiply_float"
+            float inputs:in1.connect = </People/Solid/n57.outputs:out>
+            float inputs:in2.connect = </People/Solid/n55.outputs:out>
+            float outputs:out
+        }
+        def Shader "n59"
+        {
+            uniform token info:id = "ND_max_float"
+            float inputs:in1.connect = </People/Solid/n58.outputs:out>
+            float inputs:in2 = 0.0016
+            float outputs:out
+        }
+        def Shader "n60"
+        {
+            uniform token info:id = "ND_add_vector3"
+            float3 inputs:in1.connect = </People/Solid/n29.outputs:out>
+            float3 inputs:in2 = (-0.6204, 0.6204, 0.4803)
+            float3 outputs:out
+        }
+        def Shader "n61"
+        {
+            uniform token info:id = "ND_normalize_vector3"
+            float3 inputs:in.connect = </People/Solid/n60.outputs:out>
+            float3 outputs:out
+        }
+        def Shader "n62"
+        {
+            uniform token info:id = "ND_dotproduct_vector3"
+            float3 inputs:in1.connect = </People/Solid/n25.outputs:out>
+            float3 inputs:in2.connect = </People/Solid/n61.outputs:out>
+            float outputs:out
+        }
+        def Shader "n63"
+        {
+            uniform token info:id = "ND_clamp_float"
+            float inputs:in.connect = </People/Solid/n62.outputs:out>
+            float inputs:low = 0.0
+            float inputs:high = 1.0
+            float outputs:out
+        }
+        def Shader "n64"
+        {
+            uniform token info:id = "ND_multiply_float"
+            float inputs:in1.connect = </People/Solid/n63.outputs:out>
+            float inputs:in2.connect = </People/Solid/n63.outputs:out>
+            float outputs:out
+        }
+        def Shader "n65"
+        {
+            uniform token info:id = "ND_subtract_float"
+            float inputs:in1.connect = </People/Solid/n59.outputs:out>
+            float inputs:in2 = 1.0
+            float outputs:out
+        }
+        def Shader "n66"
+        {
+            uniform token info:id = "ND_multiply_float"
+            float inputs:in1.connect = </People/Solid/n64.outputs:out>
+            float inputs:in2.connect = </People/Solid/n65.outputs:out>
+            float outputs:out
+        }
+        def Shader "n67"
+        {
+            uniform token info:id = "ND_add_float"
+            float inputs:in1.connect = </People/Solid/n66.outputs:out>
+            float inputs:in2 = 1.0
+            float outputs:out
+        }
+        def Shader "n68"
+        {
+            uniform token info:id = "ND_multiply_float"
+            float inputs:in1.connect = </People/Solid/n67.outputs:out>
+            float inputs:in2.connect = </People/Solid/n67.outputs:out>
+            float outputs:out
+        }
+        def Shader "n69"
+        {
+            uniform token info:id = "ND_multiply_float"
+            float inputs:in1.connect = </People/Solid/n68.outputs:out>
+            float inputs:in2 = 4.0
+            float outputs:out
+        }
+        def Shader "n70"
+        {
+            uniform token info:id = "ND_divide_float"
+            float inputs:in1.connect = </People/Solid/n59.outputs:out>
+            float inputs:in2.connect = </People/Solid/n69.outputs:out>
+            float outputs:out
+        }
+        def Shader "n71"
+        {
+            uniform token info:id = "ND_multiply_float"
+            float inputs:in1.connect = </People/Solid/n70.outputs:out>
+            float inputs:in2 = 0.035
+            float outputs:out
+        }
+        def Shader "n72"
+        {
+            uniform token info:id = "ND_min_float"
+            float inputs:in1.connect = </People/Solid/n71.outputs:out>
+            float inputs:in2 = 1.2
+            float outputs:out
+        }
+        def Shader "n73"
+        {
+            uniform token info:id = "ND_multiply_float"
+            float inputs:in1.connect = </People/Solid/n72.outputs:out>
+            float inputs:in2.connect = </People/Solid/n31.outputs:out>
+            float outputs:out
+        }
+        def Shader "n74"
+        {
+            uniform token info:id = "ND_multiply_float"
+            float inputs:in1.connect = </People/Solid/n73.outputs:out>
+            float inputs:in2.connect = </People/Solid.inputs:key>
+            float outputs:out
+        }
+        def Shader "n75"
+        {
+            uniform token info:id = "ND_multiply_float"
+            float inputs:in1.connect = </People/Solid/n74.outputs:out>
+            float inputs:in2.connect = </People/Solid/n5.outputs:out>
+            float outputs:out
+        }
+        def Shader "n76"
+        {
+            uniform token info:id = "ND_combine3_color3"
+            float inputs:in1.connect = </People/Solid/n75.outputs:out>
+            float inputs:in2.connect = </People/Solid/n75.outputs:out>
+            float inputs:in3.connect = </People/Solid/n75.outputs:out>
+            color3f outputs:out
+        }
+        def Shader "n77"
+        {
+            uniform token info:id = "ND_add_color3"
+            color3f inputs:in1.connect = </People/Solid/n54.outputs:out>
+            color3f inputs:in2.connect = </People/Solid/n76.outputs:out>
+            color3f outputs:out
+        }
+        def Shader "n78"
+        {
+            uniform token info:id = "ND_clamp_color3FA"
+            color3f inputs:in.connect = </People/Solid/n77.outputs:out>
+            float inputs:low = 0.0
+            float inputs:high = 3.0
+            color3f outputs:out
+        }
+        def Shader "n79"
+        {
+            uniform token info:id = "ND_mix_float"
+            float inputs:bg = 0.14
+            float inputs:fg = 0.42
+            float inputs:mix.connect = </People/Solid/n4.outputs:outr>
+            float outputs:out
+        }
+        def Shader "Surface"
+        {
+            uniform token info:id = "ND_realitykit_pbr_surfaceshader"
+            color3f inputs:baseColor.connect = </People/Solid/n2.outputs:out>
+            color3f inputs:emissiveColor.connect = </People/Solid/n78.outputs:out>
+            float3 inputs:normal.connect = </People/Solid/n13.outputs:out>
+            float inputs:roughness.connect = </People/Solid/n55.outputs:out>
+            float inputs:metallic = 0.0
+            float inputs:ambientOcclusion.connect = </People/Solid/n5.outputs:out>
+            float inputs:specular.connect = </People/Solid/n79.outputs:out>
+            float inputs:clearcoat.connect = </People/Solid/n4.outputs:outb>
+            float inputs:clearcoatRoughness = 0.03
+            token outputs:out
+        }
+    }
+}
