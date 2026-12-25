@@ -878,6 +878,7 @@ final class RealCharacter: TablePerson {
         guard let m = mouthLocal else { return world([0, 1.1, 0.66]) }
         return model.convert(position: (chain(j.head) * SIMD4(m, 1)).xyz, to: nil)
     }
+    func armState(_ s: Int) -> String { String(format: "占 %.2f 环内差 %.0f 拉伸 %.2f 手速 %.2f ", hold[s], gaps[s] * 1000, stretch[s], simd_length(handVel[s])) }
     func fingertip(_ side: Int) -> SIMD3<Float>? { pinchPoint(side).map(world) }
     func setSip(_ side: Int, _ amount: Float) { sipGoal[side] = amount; if amount > 0 { engage(side) } }
     func setNod(_ amount: Float) { nodGoal = amount }
@@ -1048,6 +1049,10 @@ final class RealCharacter: TablePerson {
         }
         if !firstPerson { poseFace(dt: dt) }
 
+        // 头要先转好再放手：这套骨骼的锁骨挂在脖子上，放好手再转头，整条手臂会跟着甩出去，指尖能偏十几厘米
+        let natural = (0..<2).map { (at: seatPos(j.hand[$0]), rot: rootRot(j.hand[$0])) }
+        if firstPerson { local[j.head].scale = SIMD3(repeating: 0.001) } else { look(dt: dt) }
+
         // 手臂：闲着照真人的样子放，有活时过渡到精确够位置
         for s in 0..<2 {
             roll[s] += (rollGoal[s] - roll[s]) * min(1, dt * 11)
@@ -1055,8 +1060,8 @@ final class RealCharacter: TablePerson {
             sip[s] += (sipGoal[s] - sip[s]) * min(1, dt * 7)
             raise[s] = 0; hang[s] = 0
             if w[s] < 0.999 {
-                var wrist = seatPos(j.hand[s])
-                let end = rootRot(j.hand[s])
+                var wrist = natural[s].at
+                let end = natural[s].rot
                 if free == nil || p.stance == .table {            // 桌边：手搁在台面上，别压着自己的牌
                     let near = 1 - ease(0.10, 0.26, wrist.y - Dim.tableY), over = 1 - ease(0.60, 0.72, wrist.z)
                     let low = Dim.tableY + 0.052, back: Float = firstPerson ? 0.70 : 0.545      // 自己的手再往后收一点，别挡着牌
@@ -1085,9 +1090,102 @@ final class RealCharacter: TablePerson {
             }
             tracked[s] = effectors[s].position
         }
-        if firstPerson { local[j.head].scale = SIMD3(repeating: 0.001) } else { look(dt: dt) }
+        if free == nil { keepOffTiles(dt) }
         push()
         if Self.watchPops { checkPops(dt) }
+    }
+
+    // MARK: 手不穿牌
+
+    private var yield = [SIMD3<Float>](repeating: .zero, count: 2)          // 整只手让开多少
+    private var yieldVel = [SIMD3<Float>](repeating: .zero, count: 2)
+    private var spread = [[Float]](repeating: [0, 0, 0, 0, 0], count: 2)    // 每根手指张开多少
+
+    /// 第 f 根手指（0...3 食指到小指，4 拇指）伸开 e 以后，从指根到指尖取几个点。
+    private func fingerPoints(_ s: Int, _ f: Int, _ base: simd_float4x4, _ e: Float) -> (pts: [SIMD3<Float>], rots: [simd_quatf]) {
+        var m = base, p: [SIMD3<Float>] = [], r: [simd_quatf] = []
+        for k in 0..<3 {
+            let g = fingers[s][f * 3 + k]
+            var t = local[g.joint]
+            if e > 0 {
+                let rel = t.rotation * bind[g.joint].rotation.inverse, now = 2 * atan2(simd_dot(rel.imag, g.axis), rel.real)      // 现在弯着多少
+                let a = k == 0 ? e : max(0, min(e * 0.8, now + 0.04))                                                        // 指根可以往上翘，后两节最多伸直
+                t.rotation = simd_quatf(angle: -a, axis: g.axis) * t.rotation
+            }
+            r.append(t.rotation)
+            m = m * t.matrix
+            p.append(here(pos(m)))
+        }
+        let end = p[2] + (p[2] - p[1]) * 0.85
+        return ([p[0], (p[0] + p[1]) / 2, p[1], (p[1] + p[2]) / 2, p[2], (p[2] + end) / 2, end], r)
+    }
+
+    private func keepOffTiles(_ dt: Float) {
+        let back = frameRot.inverse
+        for s in 0..<2 where fingers[s].count == 15 {
+            let W = seatPos(j.hand[s])
+            var near: [TileBox] = []
+            if W.y > Dim.tableY - 0.03 {
+                let at = world(W)
+                for b in HandContact.tiles where simd_distance_squared(b.c, at) < 0.055 { near.append(TileBox(c: toLocal(b.c), q: back * b.q, h: b.h)) }
+            }
+            if near.isEmpty, simd_length(yield[s]) < 0.0005, simd_length(yieldVel[s]) < 0.001, spread[s].allSatisfy({ $0 < 0.01 }) { continue }
+            // 手里捏着的那张：手指贴着它就行
+            let hold = pinch[s] > 0.4 ? toLocal(effectors[s].position) - SIMD3<Float>(0, 0.022, 0) : nil
+            func held(_ b: TileBox) -> Bool { hold.map { simd_distance_squared($0, b.c) < 0.0009 } ?? false }
+            func base() -> [simd_float4x4] { (0..<5).map { chain(parent[fingers[s][$0 * 3].joint]) } }
+            var B = base()
+            let off = HandContact.mode == "0"
+
+            // 一、整只手：往上抬或往后退，哪个近走哪个
+            var want = SIMD3<Float>.zero
+            if hold == nil {
+                var pts = (0..<5).flatMap { fingerPoints(s, $0, B[$0], 0).pts }
+                pts.append((W + pts[7]) / 2)
+                for _ in 0..<4 {
+                    var most: Float = 0.0005, step = SIMD3<Float>.zero
+                    for p in pts { for b in near {
+                        let q = p + want, d = HandContact.depth(q, b, HandContact.flesh)
+                        if d > most {
+                            let up = HandContact.exit(q, b, HandContact.flesh, [0, 1, 0]), out = HandContact.exit(q, b, HandContact.flesh, [0, 0, 1])
+                            // 正赶路的手只往上让；闲着的手哪边近走哪边，走了一边就不来回换
+                            let rising = yield[s].y > yield[s].z
+                            most = d; step = busy[s] || up * (rising ? 0.6 : 1) < out * (rising ? 1 : 0.6) ? [0, up, 0] : [0, 0, out]
+                        }
+                    } }
+                    if step == .zero { break }
+                    want += step + step * 0.02
+                }
+                want = simd_min(want, SIMD3(repeating: 0.09))
+            }
+Self.spring(&yield[s], &yieldVel[s], to: want, simd_length(want) > simd_length(yield[s]) ? 17 : 8, dt)
+            if !off, simd_length(yield[s]) > 0.0003 {
+                reachJoint(j.upper[s], j.fore[s], j.hand[s], to: W + yield[s], end: rootRot(j.hand[s]))
+                B = base()
+            }
+
+            // 二、一根根手指：还碰着就张开
+            var deepest: Float = 0
+            for f in 0..<5 {
+                func hit(_ pts: [SIMD3<Float>], _ skin: Float) -> Float {
+                    var d: Float = 0
+                    for p in pts.dropFirst() { for b in near { d = max(d, HandContact.depth(p, b, held(b) ? min(skin, 0.004) : skin)) } }
+                    return d
+                }
+                var e: Float = 0, bestE: Float = 0, bestD = Float.infinity
+                while e <= 1.05 {
+                    let d = hit(fingerPoints(s, f, B[f], e).pts, 0.008)          // 离着 8 毫米就开始张开，来得及
+                    if d < bestD - 0.0002 { bestD = d; bestE = e }
+                    if d <= 0 { break }
+                    e += 0.15
+                }
+                spread[s][f] += (bestE - spread[s][f]) * min(1, dt * (bestE > spread[s][f] ? 28 : 8))
+                let now = fingerPoints(s, f, B[f], off ? 0 : spread[s][f])
+                if !off, spread[s][f] > 0.004 { for k in 0..<3 { local[fingers[s][f * 3 + k].joint].rotation = now.rots[k] } }
+                if HandContact.mode != nil { deepest = max(deepest, hit(now.pts, 0)) }
+            }
+            if HandContact.mode != nil { HandContact.note(first: firstPerson, deepest) }
+        }
     }
 
     /// 调试 MJ_POP=1：头和手的速度一帧之内突变就记下来，找动作里的顿挫。

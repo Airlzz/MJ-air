@@ -1,5 +1,17 @@
 import SwiftUI
 
+/// 手牌大小：小牌到大牌。
+struct SizeSlider: View {
+    @Binding var size: Double
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "rectangle.portrait").font(.system(size: 13, weight: .bold)).accessibilityHidden(true)
+            Slider(value: $size, in: Pref.tileSizes, step: 0.05).tint(Flat.green).accessibilityLabel("手牌大小")
+            Image(systemName: "rectangle.portrait").font(.system(size: 22, weight: .bold)).accessibilityHidden(true)
+        }
+    }
+}
+
 /// 设置中心。每一项改完立刻生效，牌局中也能打开。
 struct SettingsPanel: View {
     var onClose: () -> Void
@@ -14,6 +26,10 @@ struct SettingsPanel: View {
     @AppStorage("voiceVolume") private var voiceVolume = 0.9
     @AppStorage("ambientVolume") private var ambientVolume = 0.5
     @AppStorage("dialect") private var dialect = "auto"
+    @AppStorage("musicOn") private var musicOn = true
+    @AppStorage("musicVolume") private var musicVolume = 0.4
+    @AppStorage("tileSize") private var tileSize = 1.5
+    @AppStorage("tileSpot") private var tileSpot = 0
     @AppStorage("pace") private var pace = 1
     @AppStorage("handWash") private var handWash = false
     @AppStorage("oneTap") private var oneTap = false
@@ -27,7 +43,7 @@ struct SettingsPanel: View {
     @AppStorage("cameraMode") private var cameraMode = CameraMode.lookUp.rawValue
     @State private var asking = false
 
-    private var snapshot: String { "\(sfxOn)\(voiceOn)\(ambientOn)\(sfxVolume)\(voiceVolume)\(ambientVolume)\(dialect)\(pace)" }
+    private var snapshot: String { "\(sfxOn)\(voiceOn)\(ambientOn)\(sfxVolume)\(voiceVolume)\(ambientVolume)\(dialect)\(pace)\(musicOn)\(musicVolume)\(tileSize)\(tileSpot)" }
 
     var body: some View {
         if recordingVoice { RecordVoiceView { recordingVoice = false; onChange() } } else { main }
@@ -64,12 +80,15 @@ struct SettingsPanel: View {
         switch tab {
         case .sound:
             VoicePicker(onRecord: { recordingVoice = true }, onChange: onChange)
+            volume("音乐", "轻轻的背景曲子，牌友说话时自动压低", $musicOn, $musicVolume)
             volume("牌声", "出牌、骰子、洗牌机", $sfxOn, $sfxVolume)
             volume("报牌", "碰、杠、胡和牌名", $voiceOn, $voiceVolume)
             volume("环境", "棋牌室里远处的动静", $ambientOn, $ambientVolume)
             line("牌友闲聊", "等久了催你，赢了会得意") { flip($chatter, "牌友闲聊") }
             line("口音", "跟玩法走：广东、港式说粤语，台湾用台湾腔") { Choice(options: [("auto", "跟玩法走"), ("zh-CN", "普通话"), ("zh-HK", "粤语")], pick: $dialect) }
         case .table:
+            line("手牌大小", "越大越好点。十六张的玩法放不下时会自动收一点") { SizeSlider(size: $tileSize).frame(width: 236) }
+            line("手牌位置", "碰杠以后剩下的牌往哪边靠") { Choice(options: [(-1, "靠左"), (0, "居中"), (1, "靠右")], pick: $tileSpot) }
             line("洗牌", handWash ? "木桌，四个人一起搓，骰子用手抛" : "自动麻将机") { Choice(options: [(false, "自动洗牌"), (true, "手搓洗牌")], pick: $handWash) }
             line("节奏", "牌友想牌和动作的快慢") { Choice(options: [(0, "慢慢打"), (1, "平常"), (2, "利索点")], pick: $pace) }
             line("出牌", oneTap ? "点一下就打出去，小心手滑" : "第一下抽起来，第二下打出去") { Choice(options: [(false, "点两下"), (true, "点一下")], pick: $oneTap) }
@@ -107,7 +126,7 @@ struct SettingsPanel: View {
     private static let mit = "Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions: The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software. THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE."
     private var credits: String {
         "全部 28 位，以及走路、坐下、聊天等真人动作：Microsoft Rocketbox Avatar Library，版权所有 (c) 2020 Microsoft，MIT 协议（有改动：烘焙阴影、加毛孔凹凸、眼睛和部分头发换色、压缩贴图、挑选表情、加了捏脸）。github.com/microsoft/Microsoft-Rocketbox\n\n" + Self.mit + "\n\n"
-        + "人声：由 Kokoro-82M-v1.1-zh（hexgrad）和 CosyVoice-300M-SFT（FunAudioLLM）生成，均为 Apache License 2.0。\n\n"
+        + "人声：由 Kokoro-82M-v1.1-zh（hexgrad）和 CosyVoice-300M-SFT（FunAudioLLM）生成，均为 Apache License 2.0。\n\n背景音乐：自己写谱、自己合成，没有用别人的录音。"
     }
 
     private func line<C: View>(_ t: String, _ sub: String, @ViewBuilder _ c: () -> C) -> some View {

@@ -7,12 +7,17 @@ enum Pref {
         "sfxOn": true, "voiceOn": true, "ambientOn": true,
         "sfxVolume": 0.9, "voiceVolume": 0.9, "ambientVolume": 0.5,
         "dialect": "auto", "pace": 1, "oneTap": false, "showWaits": true, "haptics": true, "nickname": "我", "chatter": true, "renderWidth": -1, "frameRate": 60, "coolDown": true, "handWash": false,
+        "tileSize": 1.5, "tileSpot": 0, "musicOn": true, "musicVolume": 0.4,
     ]
     static func register() { UserDefaults.standard.register(defaults: defaults) }
     static var d: UserDefaults { .standard }
     /// 手搓洗牌（木桌、手抛骰子），还是自动麻将机。
     static var handWash: Bool { ProcessInfo.processInfo.environment["MJ_WASH"].map { $0 == "1" } ?? d.bool(forKey: "handWash") }
     static var speed: Double { [0.8, 1.0, 1.35][min(2, max(0, d.integer(forKey: "pace")))] }
+    /// 自己手牌的大小（1 = 跟别人的一样大）和位置（-1 靠左、0 居中、1 靠右）。
+    static let tileSizes: ClosedRange<Double> = 1.0...1.7
+    static var tileSize: Float { Float(min(tileSizes.upperBound, max(tileSizes.lowerBound, d.double(forKey: "tileSize")))) }
+    static var tileSpot: Int { min(1, max(-1, d.integer(forKey: "tileSpot"))) }
     static var nickname: String {
         let n = (d.string(forKey: "nickname") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         return n.isEmpty ? "我" : String(n.prefix(8))

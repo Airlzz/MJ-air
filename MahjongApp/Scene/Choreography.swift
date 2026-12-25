@@ -66,6 +66,13 @@ extension TableScene {
     /// 手掌按在一张牌上时的位置（掌心比牌面高一点）。
     func grip(_ p: SIMD3<Float>) -> Transform { Transform(translation: p + [0, 0.028, 0]) }
 
+    /// 自己的手牌放大以后，捏的地方也要高一点，手指才不会扎进牌里。
+    private func gripHigh(_ seat: Int, _ p: SIMD3<Float>, _ scale: Float) -> Transform { grip(p + [0, isFirstPerson(seat) ? (scale - 1) * Dim.tileH * 0.42 : 0, 0]) }
+    private func ownScale(_ seat: Int, at p: SIMD3<Float>) -> Float {
+        guard isFirstPerson(seat), Self.seatRotation(seat).inverse.act(p).z > 0.385 else { return 1 }
+        return (seats[seat].hand + (seats[seat].drawn.map { [$0] } ?? [])).compactMap { entities[$0.id] }.first { simd_distance($0.position, p) < 0.02 }?.scale.x ?? 1
+    }
+
     /// 手不走直线：往外侧绕一点。
     private func bow(_ seat: Int, _ side: Int, _ a: SIMD3<Float>, _ b: SIMD3<Float>) -> SIMD3<Float> {
         Self.seatRotation(seat).act([(side == 0 ? -1 : 1) * Float.random(in: 0.04...0.11) * simd_length(a - b), 0, 0])
@@ -76,7 +83,7 @@ extension TableScene {
         var waited = 0.0                                   // 正喝着水呢，先把杯子放下
         while side == 1, drinking.contains(seat), waited < 5, !Task.isCancelled { await animator.wait(0.1); waited += 0.1 }
         guard let c = person(seat) else { return }
-        let h = c.effectors[side], g = grip(p), from = h.position, far = Double(max(0, 0.10 - Self.seatRotation(seat).inverse.act(p).z))      // 够对面要欠身，多给一点时间
+        let h = c.effectors[side], g = gripHigh(seat, p, ownScale(seat, at: p)), from = h.position, far = Double(max(0, 0.10 - Self.seatRotation(seat).inverse.act(p).z))      // 够对面要欠身，多给一点时间
         let t = pace(seat, from, g.translation) * hurry + far * 0.5
         c.lookTarget = p                                   // 眼睛先到，手后到
         c.setAim(p, side: side)
@@ -101,8 +108,12 @@ extension TableScene {
         if let c = person(seat) {
             if look { c.lookTarget = tr.translation }
             c.setAim(tr.translation, side: side)
-            animator.launch(c.effectors[side], to: grip(tr.translation), duration: t, arc: arc, bow: b, ease: ease)
+            animator.launch(c.effectors[side], to: gripHigh(seat, tr.translation, tr.scale.x), duration: t, arc: arc, bow: b, ease: ease)
         }
+        #if targetEnvironment(simulator)
+        if HandContact.mode != nil { HandContact.held[seat * 2 + side] = e }
+        defer { if HandContact.held[seat * 2 + side] === e { HandContact.held[seat * 2 + side] = nil } }
+        #endif
         await animator.move(e, to: tr, duration: t, arc: arc, bow: b, ease: ease)
     }
 
@@ -168,6 +179,7 @@ extension TableScene {
     /// 正式动作开始前，收掉正在做的小动作，动过的牌放回原位。
     func settle(_ seat: Int) {
         lastAction[seat] = animator.time
+        if gestures[seat] != nil { relax(seat, side: 0) }          // 理牌理到一半被打断：左手也要收回来，不然一直悬在牌上
         gestures[seat]?.cancel()
         gestures[seat] = nil
         let moved = fiddled[seat]
@@ -236,6 +248,7 @@ extension TableScene {
         let from = group.reduce(SIMD3<Float>()) { $0 + $1.0.position } / Float(group.count)
         await reach(seat, to: from, hurry: 0.74)
         if let helper { relax(helper) }
+        if isFirstPerson(seat) { layout(seat, duration: 0.3, skip: Set(dealt.map(\.id))) }          // 手牌居中：多了四张，先到的要一起挪
         SoundEngine.shared.play(.tileSlide, seat: seat)
         person(seat)?.setRoll(1, 0.5)
         await carry(seat, tiles: group, arc: 0.045, duration: pace(seat, from, group[0].1.translation) * 0.78)
@@ -266,7 +279,7 @@ extension TableScene {
             let mine = seat == self.humanSeat
             if chance(0.5) {                                        // 先两手把牌往中间一拢
                 for side in 0..<2 { c.setGrip(side, 0.2) }
-                let x0 = -0.31 as Float, x1 = x0 + Float(order.count) * Dim.tileW
+                let (x0, x1) = rackSpan(seat)
                 animator.launch(c.effectors[0], to: Transform(translation: world(seat, [x0 - 0.02, 0.034, 0.41], Self.upright).translation), duration: 0.3, arc: 0.02, ease: .reach)
                 await animator.move(c.effectors[1], to: Transform(translation: world(seat, [x1 + 0.02, 0.034, 0.41], Self.upright).translation), duration: 0.32, arc: 0.02, ease: .reach)
                 if Task.isCancelled { return }
@@ -846,12 +859,13 @@ extension TableScene {
         attract(world(s, [0, 0, 0.38], Self.upright).translation, except: s)
         // 两只手扶住整排牌，往前一推，“啪”地亮出来
         if let c = person(s) {
+            let (x0, x1) = rackSpan(s), l = x0 + 0.09, r = max(l + 0.12, min(0.30, x1 - 0.03))
             for side in 0..<2 { c.setGrip(side, 0.25) }
             c.lookTarget = world(s, [-0.05, 0, 0.39], Self.upright).translation
-            animator.launch(c.effectors[0], to: Transform(translation: c.world([-0.22, Dim.tableY + 0.045, 0.425])), duration: 0.32, arc: 0.03, ease: .reach)
-            await animator.move(c.effectors[1], to: Transform(translation: c.world([0.08, Dim.tableY + 0.045, 0.425])), duration: 0.34, arc: 0.03, ease: .reach)
-            animator.launch(c.effectors[0], to: Transform(translation: c.world([-0.22, Dim.tableY + 0.02, 0.36])), duration: 0.24, ease: .easeOut)
-            animator.launch(c.effectors[1], to: Transform(translation: c.world([0.08, Dim.tableY + 0.02, 0.36])), duration: 0.24, ease: .easeOut)
+            animator.launch(c.effectors[0], to: Transform(translation: c.world([l, Dim.tableY + 0.045, 0.425])), duration: 0.32, arc: 0.03, ease: .reach)
+            await animator.move(c.effectors[1], to: Transform(translation: c.world([r, Dim.tableY + 0.045, 0.425])), duration: 0.34, arc: 0.03, ease: .reach)
+            animator.launch(c.effectors[0], to: Transform(translation: c.world([l, Dim.tableY + 0.02, 0.36])), duration: 0.24, ease: .easeOut)
+            animator.launch(c.effectors[1], to: Transform(translation: c.world([r, Dim.tableY + 0.02, 0.36])), duration: 0.24, ease: .easeOut)
         }
         seats[s].revealed = true
         layout(s, duration: 0.26, arc: 0.008)
@@ -920,8 +934,7 @@ extension TableScene {
                 }
             }
         case ..<0.48:                                           // 两手把牌拢齐
-            let n = Float(seats[s].hand.count)
-            let x0 = -0.31 as Float, x1 = x0 + n * Dim.tileW
+            let (x0, x1) = rackSpan(s)
             gesture(s) { [weak self] in
                 guard let self else { return }
                 c.lookTarget = c.world([(x0 + x1) / 2, Dim.tableY + 0.02, 0.39])

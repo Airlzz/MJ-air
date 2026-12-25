@@ -1,4 +1,5 @@
 import AVFoundation
+import QuartzCore
 
 /// 人声用声音包（见 VoicePack.swift），没有对应录音时才用系统语音。
 /// 音效：牌碰牌的脆响、摸牌的摩擦、骰子在骰仓里乱跳、自动麻将机洗牌的马达和哗啦声、远处别桌的牌声。
@@ -18,6 +19,10 @@ final class SoundEngine {
     private var pool: [AVAudioPlayerNode] = []
     private var poolIndex = 0
     private var ambientPlayer = AVAudioPlayerNode()
+    // 背景音乐：三首轮着放，有人说话时压低
+    private let musicPlayer = AVAudioPlayerNode()
+    private var musicVolume: Float = 0, musicLevel: Float = 0, musicNow = -1, musicQueued = false
+    private var duckUntil: TimeInterval = 0, musicTask: Task<Void, Never>?
     private var buffers: [Effect: [AVAudioPCMBuffer]] = [:]
     private let format = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1)!
     private var speakers: [AVSpeechSynthesizer] = (0..<4).map { _ in AVSpeechSynthesizer() }
@@ -52,7 +57,7 @@ final class SoundEngine {
         reverb.loadFactoryPreset(.mediumRoom)
         reverb.wetDryMix = 14
         voiceReverb.loadFactoryPreset(.smallRoom)
-        voiceReverb.wetDryMix = 9
+        voiceReverb.wetDryMix = 4          // 混响重了字就糊
         engine.connect(submix, to: reverb, format: nil)
         engine.connect(reverb, to: engine.mainMixerNode, format: nil)
         engine.connect(voiceMix, to: voiceReverb, format: nil)
@@ -73,6 +78,8 @@ final class SoundEngine {
         }
         engine.attach(ambientPlayer)
         engine.connect(ambientPlayer, to: engine.mainMixerNode, format: format)
+        engine.attach(musicPlayer)
+        engine.connect(musicPlayer, to: engine.mainMixerNode, format: AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 2))
         applySettings()
         observe()
         // 合成音效要算上百毫秒，放后台做，不卡开场动画
@@ -122,6 +129,37 @@ final class SoundEngine {
             ambientPlayer.play()
         }
     }
+    /// 音量慢慢推上去、压下来；一首放完歇几秒换下一首。手机里正放着别的歌（音乐、播客）就不抢。
+    private func runMusic() {
+        guard musicTask == nil, musicVolume > 0 else { return }
+        musicTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                let quiet = AVAudioSession.sharedInstance().secondaryAudioShouldBeSilencedHint
+                let goal = quiet || !self.wantsRunning ? 0 : self.musicVolume * (CACurrentMediaTime() < self.duckUntil ? 0.4 : 1)
+                self.musicLevel += (goal - self.musicLevel) * (goal < self.musicLevel ? 0.45 : 0.10)
+                if abs(goal - self.musicLevel) < 0.002 { self.musicLevel = goal }
+                self.musicPlayer.volume = self.musicLevel
+                if self.musicVolume == 0, self.musicLevel == 0 { self.musicPlayer.stop(); self.musicQueued = false; self.musicTask = nil; return }
+                if self.engine.isRunning, self.wantsRunning {
+                    if !self.musicQueued, !quiet { self.nextTrack() } else if self.musicQueued, !self.musicPlayer.isPlaying { self.musicPlayer.play() }
+                }
+                try? await Task.sleep(for: .milliseconds(self.musicLevel == goal ? 250 : 80))
+            }
+        }
+    }
+    private func nextTrack() {
+        let songs = (1...8).compactMap { Bundle.main.url(forResource: "bgm_\($0)", withExtension: "m4a", subdirectory: "Music") }
+        guard !songs.isEmpty else { return }
+        musicNow = musicNow < 0 ? .random(in: 0..<songs.count) : (musicNow + 1) % songs.count
+        guard let f = try? AVAudioFile(forReading: songs[musicNow]) else { return }
+        musicQueued = true
+        musicPlayer.scheduleFile(f, at: nil, completionCallbackType: .dataPlayedBack) { [weak self] _ in
+            Task { @MainActor in try? await Task.sleep(for: .seconds(4)); self?.musicQueued = false }
+        }
+        musicPlayer.play()
+        debugLog("MJ 音乐 \(songs[musicNow].lastPathComponent) 音量 \(musicVolume)")
+    }
     /// 引擎停了就先试着拉起来；拉不起来这一声就不放。
     private func ready() -> Bool {
         guard started, wantsRunning else { return false }
@@ -139,6 +177,8 @@ final class SoundEngine {
         voiceMix.outputVolume = voiceEnabled ? voiceVolume : 0
         let new = VoicePack.choice()
         if new != packs { packs = new; clips = [:] }
+        musicVolume = flag("musicOn") ? d.float(forKey: "musicVolume") * 0.55 : 0
+        runMusic()
         ambientVolume = flag("ambientOn") ? d.float(forKey: "ambientVolume") * 0.7 : 0
     }
 
@@ -168,7 +208,9 @@ final class SoundEngine {
             if urgent || m.isPlaying { m.stop() }
             m.scheduleBuffer(clip, at: nil, options: .interrupts, completionHandler: nil)
             m.play()
-            return Double(clip.frameLength) / clip.format.sampleRate
+            let long = Double(clip.frameLength) / clip.format.sampleRate
+            duckUntil = max(duckUntil, CACurrentMediaTime() + long + 0.25)
+            return long
         }
         let text = voiceLanguage == "zh-HK" ? line.yue : line.zh
         speak(text, seat: seat, urgent: urgent)

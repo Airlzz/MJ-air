@@ -10,6 +10,9 @@ struct HUDView: View {
     @AppStorage("showWaits") private var showWaits = true
     @State private var picking = false
     @State private var leaving = false
+    @State private var sizing = ProcessInfo.processInfo.environment["MJ_RACK"] != nil
+    @AppStorage("tileSize") private var tileSize = 1.5
+    @AppStorage("tileSpot") private var tileSpot = 0
     var onAgain: () -> Void = {}
 
     private let gold = Color(red: 0.96, green: 0.78, blue: 0.42)
@@ -61,6 +64,8 @@ struct HUDView: View {
                             .position(speechPosition(s, geo.size)).transition(.scale(scale: 0.6).combined(with: .opacity)).allowsHitTesting(false)
                     }
                 }
+
+                if sizing { rackPad.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center).offset(y: 14).transition(.scale(scale: 0.92).combined(with: .opacity)) }
 
                 if picking { emotePad.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(.top, 58).padding(.trailing, 18).transition(.scale(scale: 0.9, anchor: .topTrailing).combined(with: .opacity)) }
 
@@ -125,6 +130,8 @@ struct HUDView: View {
             .animation(.easeOut(duration: 0.5), value: controller.floats)
             .animation(.spring(duration: 0.4, bounce: 0.45), value: controller.bubbles)
             .animation(.spring(duration: 0.25), value: picking)
+            .animation(.spring(duration: 0.3), value: sizing)
+            .onChange(of: "\(tileSize)\(tileSpot)") { controller.scene.applyRack() }
             .animation(.easeOut(duration: 0.18), value: leaving)
             .animation(.easeOut(duration: 0.22), value: controller.chatOpen)
             .animation(.easeOut(duration: 0.22), value: controller.ballot)
@@ -140,6 +147,21 @@ struct HUDView: View {
     private func speechPosition(_ seat: Int, _ size: CGSize) -> CGPoint {
         let p = badgePosition(seat, size)
         return CGPoint(x: min(size.width - 100, max(100, p.x)), y: min(size.height - 30, p.y + 46))
+    }
+    /// 边看着牌边调大小和位置。
+    private var rackPad: some View {
+        HStack(spacing: 18) {
+            SizeSlider(size: $tileSize).frame(width: 180)
+            HStack(spacing: 4) {
+                ForEach([(-1, "靠左"), (0, "居中"), (1, "靠右")], id: \.0) { v, n in
+                    Button { tileSpot = v } label: { Text(n).font(.system(size: 14, weight: .bold)).frame(width: 52, height: 44).background(Capsule().fill(tileSpot == v ? Paint.lamp : .clear)).foregroundStyle(tileSpot == v ? Flat.ink : .white).contentShape(Rectangle()) }
+                        .buttonStyle(.plain).accessibilityAddTraits(tileSpot == v ? .isSelected : [])
+                }
+            }
+            Button { sizing = false } label: { Text("好了").font(.system(size: 15, weight: .heavy)).foregroundStyle(Flat.ink).frame(width: 64, height: 44).background(Capsule().fill(.white)) }.buttonStyle(.plain)
+        }
+        .padding(.horizontal, 18).padding(.vertical, 8).foregroundStyle(.white)
+        .background(Capsule().fill(.black.opacity(0.66)))
     }
     /// 表情盘：点一个就做。
     private var emotePad: some View {
@@ -192,6 +214,7 @@ struct HUDView: View {
                 Button { controller.drink() } label: { tool("喝水", "cup.and.saucer.fill", on: controller.sipping) }.disabled(controller.sipping)
                 Menu {
                     Button("提议重新洗牌", systemImage: "arrow.triangle.2.circlepath") { controller.propose(.redeal) }
+                    Button("手牌大小和位置", systemImage: "arrow.left.and.right.square") { sizing = true; picking = false }
                     Button("设置", systemImage: "gearshape") { onSettings() }
                     Button("离桌", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) { leaving = true }
                 } label: { tool("更多", "ellipsis") }

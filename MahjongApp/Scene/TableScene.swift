@@ -226,6 +226,7 @@ final class TableScene {
             last = now
             let t0 = self.logFrames ? CFAbsoluteTimeGetCurrent() : 0
             self.lounge?.before(dt)
+            HandContact.tiles = self.lounge == nil && !self.washing ? self.factory.batches.boxes(self.entities) : []
             #if targetEnvironment(simulator)
             if Shoot.gaze { for c in self.characters { c.lookTarget = self.camera.position + [0, 0.05, 0] } }
             #endif
@@ -234,6 +235,10 @@ final class TableScene {
             #else
             for c in self.characters { c.update(dt: dt) }
             #endif
+            if HandContact.mode != nil { HandContact.watch(self.characters) { k in
+                let c = self.characters[k / 2], q = Self.seatRotation(k / 2).inverse, h = q.act(c.effectors[k % 2].position), t = q.act(HandContact.held[k]!.position), f = q.act(c.fingertip(k % 2)!)
+                return [h, t, f].map { String(format: "(%.2f %.2f %.2f)", $0.x, $0.y, $0.z) } + [(c as? RealCharacter)?.armState(k % 2) ?? ""]
+            } }
             self.lounge?.after()
             if self.logFrames { self.bodyCost += CFAbsoluteTimeGetCurrent() - t0 }
             #if targetEnvironment(simulator)
@@ -338,12 +343,22 @@ final class TableScene {
         for t in mine {
             guard let e = entities[t.id], e.position.y > Dim.tableY - 0.05 else { continue }
             let o = e.convert(position: ray.origin, from: nil), d = e.convert(direction: ray.direction, from: nil), b = (min: SIMD3<Float>(-Dim.tileW, -Dim.tileH, -Dim.tileD) / 2, max: SIMD3<Float>(Dim.tileW, Dim.tileH, Dim.tileD) / 2)
-            // 稍微放大一点，好点
+            // 稍微放大一点，好点；没点准时看最靠近的那张，牌的下沿多让一截
             let lo = (b.min - 0.0015 - o) / d, hi = (b.max + 0.0015 - o) / d
             let near = simd_reduce_max(simd_min(lo, hi)), far = simd_reduce_min(simd_max(lo, hi))
             if near <= far, far > 0, near < best?.1 ?? .infinity { best = (t.id, near) }
         }
-        return best?.0
+        if let best { return best.0 }
+        var loose: (Int, Float)?
+        for t in mine {
+            guard let e = entities[t.id], e.position.y > Dim.tableY - 0.05 else { continue }
+            let o = e.convert(position: ray.origin, from: nil), d = e.convert(direction: ray.direction, from: nil)
+            guard abs(d.z) > 1e-4 else { continue }
+            let hit = o + d * (-o.z / d.z)                                  // 视线落在牌面那个平面的哪里
+            guard abs(hit.x) < Dim.tileW * 0.75, hit.y > -Dim.tileH * 1.15, hit.y < Dim.tileH * 0.85 else { continue }
+            if abs(hit.x) < loose?.1 ?? .infinity { loose = (t.id, abs(hit.x)) }
+        }
+        return loose?.0
     }
 
     func restore(_ t: TableSnapshot) {
@@ -519,30 +534,47 @@ final class TableScene {
 
         // 手牌
         let handZ: Float = isHuman ? 0.405 : 0.392
+        // 自己的手牌：大小和位置按设置来，左不碰上家的碰杠，右不碰自己的碰杠
+        let mine = isHuman && !m.revealed
+        let edge: (l: Float, r: Float) = (-0.346, m.melds.isEmpty ? 0.366 : cursor)
+        var size: Float = 1
+        if mine { size = max(0.8, min(Pref.tileSize, (edge.r - edge.l) / ((Float(m.hand.count) + 1.45) * W))) }
+        let w = W * size
         let rot: simd_quatf = m.revealed ? (m.folded ? Self.faceDown : Self.faceUp) : (isHuman ? Self.humanLean : Self.upright)
-        let y: Float = m.revealed ? D / 2 + 0.0003 : H / 2 + 0.0004
-        var x: Float = -0.31 + W / 2
+        let y: Float = m.revealed ? D / 2 + 0.0003 : H * size / 2 + 0.0004
+        var left: Float = -0.31
+        if isHuman {
+            let row = Float(m.hand.count) * w, after = mine ? 1.45 * w : m.winTiles.isEmpty ? 0 : W * 0.5 + Float(m.winTiles.count) * H        // 右边给刚摸的牌、胡的牌留位子
+            switch Pref.tileSpot {
+            case ..<0: left = edge.l
+            case 0: left = -row / 2
+            default: left = edge.r - row - after
+            }
+            left = max(edge.l, min(left, edge.r - row - after))
+        }
+        var x: Float = left + w / 2
+        func place(_ p: SIMD3<Float>, _ r: simd_quatf) -> Transform { var t = world(seat, p, r); t.scale = SIMD3(repeating: size); return t }
         for t in m.hand {
             var yy = y
             var zz = handZ
             if isHuman && !m.revealed && (t.id == selected || raised.contains(t.id)) {
-                yy += 0.014
+                yy += 0.014 * size
                 zz -= 0.004
             }
-            out[t.id] = world(seat, [x, yy, m.revealed ? 0.39 : zz], rot)
-            x += W
+            out[t.id] = place([x, yy, m.revealed ? 0.39 : zz], rot)
+            x += w
         }
         if let d = m.drawn {
-            x += W * 0.45
+            x += w * 0.45
             var yy = y
             var zz = handZ
-            if isHuman && !m.revealed && (d.id == selected || raised.contains(d.id)) { yy += 0.014; zz -= 0.004 }
+            if isHuman && !m.revealed && (d.id == selected || raised.contains(d.id)) { yy += 0.014 * size; zz -= 0.004 }
             if drawnOnTop.contains(d.id), !m.revealed {          // 有人习惯把刚摸的牌横搁在手牌上面
-                out[d.id] = world(seat, [x - W * 3.2, H + D / 2 + 0.001, zz], simd_quatf(angle: .pi / 2, axis: [0, 1, 0]) * Self.faceDown)
+                out[d.id] = place([x - w * 3.2, (H + D / 2) * size + 0.001, zz], simd_quatf(angle: .pi / 2, axis: [0, 1, 0]) * Self.faceDown)
             } else {
-                out[d.id] = world(seat, [x, yy, m.revealed ? 0.39 : zz], rot)
+                out[d.id] = place([x, yy, m.revealed ? 0.39 : zz], rot)
             }
-            x += W
+            x += w
         }
         // 胡的牌（血战到底：横放在手牌右边）
         if !m.winTiles.isEmpty {
@@ -568,9 +600,23 @@ final class TableScene {
         for (k, t) in m.flowers.enumerated() {
             let px = -0.295 + Float(k % 9) * W * 0.99
             let py = D / 2 + Float(k / 9) * D + 0.0003
-            out[t.id] = world(seat, [px, py, isHuman ? 0.350 : 0.346], Self.faceUp)
+            out[t.id] = world(seat, [px, py, isHuman ? 0.343 : 0.346], Self.faceUp)
         }
         return out
+    }
+
+    /// 一排手牌从哪到哪（座位局部坐标的 x），手去拢牌、推牌时用。
+    func rackSpan(_ seat: Int) -> (x0: Float, x1: Float) {
+        let q = Self.seatRotation(seat).inverse, tg = targets(for: seat)
+        let xs = seats[seat].hand.compactMap { t in tg[t.id].map { (q.act($0.translation).x, $0.scale.x * Dim.tileW / 2) } }
+        guard let a = xs.map({ $0.0 - $0.1 }).min(), let b = xs.map({ $0.0 + $0.1 }).max() else { return (-0.31, 0.08) }
+        return (a, b)
+    }
+    /// 设置里改了手牌大小、位置：马上挪过去。
+    func applyRack() {
+        guard lounge == nil, !washing, !seats[humanSeat].hand.isEmpty else { return }
+        settle(humanSeat)
+        layout(humanSeat, duration: 0.2)
     }
 
     /// 把某个座位的牌移动到应在的位置。
@@ -584,7 +630,7 @@ final class TableScene {
     }
 
     func distance(_ a: Transform, _ b: Transform) -> Float {
-        simd_length(a.translation - b.translation) + abs(1 - abs(simd_dot(a.rotation.vector, b.rotation.vector)))
+        simd_length(a.translation - b.translation) + abs(1 - abs(simd_dot(a.rotation.vector, b.rotation.vector))) + abs(a.scale.x - b.scale.x) * 0.1
     }
 
     func layoutAll(duration: TimeInterval = 0.25) {
@@ -885,13 +931,14 @@ final class TableScene {
         if let d = Self.debugCamera { fovGoal = d.1; return d.0 }
         let top = Dim.tableY
         // 屏幕偏方或竖着时上下看得更多：镜头抬起来一点，多出来的给上面，别看到自己的身子
-        let more = (fitted(mode == .lookUp ? 64 : 48) - (mode == .lookUp ? 64 : 48)) * .pi / 180 / 2 * 0.80
+        let base: Float = mode == .lookUp ? 66 : 48
+        let more = (fitted(base) - base) * .pi / 180 / 2 * 0.80
         func tall(_ t: Transform) -> Transform { var x = t; x.rotation = t.rotation * simd_quatf(angle: more, axis: [1, 0, 0]); return x }
         switch mode {
         case .seat:
             return tall(Self.look(from: [0, top + 0.37, 0.67], at: [0, top - 0.01, 0.10]))
         case .lookUp:
-            return tall(Self.look(from: [0, top + 0.54, 0.72], at: [0, top - 0.005, -0.20]))
+            return tall(Self.look(from: [0, top + 0.54, 0.72], at: [0, top - 0.040, -0.20]))          // 手牌离屏幕底边远一点，别跟系统的白条挤在一起
         case .overhead:
             return Self.look(from: [0, top + 1.16, 0.30], at: [0, top, 0.02])
         case .cinematic:
@@ -959,7 +1006,7 @@ final class TableScene {
                 }
             }
         }
-        fovGoal = mode == .overhead ? 50 : mode == .lookUp ? 64 : 48
+        fovGoal = mode == .overhead ? 50 : mode == .lookUp ? 66 : 48
         let tr = cameraTransform(mode)
         if animated {
             animator.launch(camera, to: tr, duration: 0.9, ease: .easeInOut)

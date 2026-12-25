@@ -180,6 +180,7 @@ final class GameController {
         SoundEngine.shared.voiceLanguage = pick == "auto" ? auto : pick
         SoundEngine.shared.applySettings()
         scene.animator.speed = Pref.speed
+        scene.applyRack()
         if link == nil { names[humanSeat] = Pref.nickname; SoundEngine.shared.seatVoices = [nil, nil, nil, nil] }
     }
 

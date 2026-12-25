@@ -8,7 +8,7 @@ struct TileForm: Sendable { var pos, nor: [SIMD3<Float>]; var uv: [SIMD2<Float>]
 /// 一桌一百多张牌大多数时候都不动，逐张交给系统画，光“交代”就要占掉每帧两成的处理器时间。
 @MainActor
 final class TileBatches {
-    struct Rest { var at: SIMD3<Float>; var q: simd_quatf; var frames = 0; var chunk: Int? }
+    struct Rest { var at: SIMD3<Float>; var q: simd_quatf; var s: Float; var frames = 0; var chunk: Int? }
     private final class Chunk { let entity: ModelEntity, ids: [Int], spot: Int; init(_ e: ModelEntity, _ i: [Int], _ s: Int) { entity = e; ids = i; spot = s } }
 
     let root = Entity()
@@ -45,13 +45,13 @@ final class TileBatches {
         tick &+= 1
         for (id, e) in entities {
             let t = e.transform
-            if let r = rest[id], simd_distance_squared(r.at, t.translation) < 1e-10, abs(simd_dot(r.q.vector, t.rotation.vector)) > 0.9999995 {
+            if let r = rest[id], simd_distance_squared(r.at, t.translation) < 1e-10, abs(r.s - t.scale.x) < 1e-5, abs(simd_dot(r.q.vector, t.rotation.vector)) > 0.9999995 {
                 rest[id]!.frames = min(1000, r.frames + 1)
                 if r.frames == 12, t.translation.y < 0.6 { e.isEnabled = false }          // 没用到的牌藏在桌面下，干脆不画
             } else {
                 if let c = rest[id]?.chunk { split(c, entities) }
                 if !e.isEnabled { e.isEnabled = true }
-                rest[id] = Rest(at: t.translation, q: t.rotation)
+                rest[id] = Rest(at: t.translation, q: t.rotation, s: t.scale.x)
             }
         }
         guard tick % 12 == 0, !busy else { return }
@@ -68,7 +68,7 @@ final class TileBatches {
         var P: [SIMD3<Float>] = [], N: [SIMD3<Float>] = [], T: [SIMD3<Float>] = [], B: [SIMD3<Float>] = [], U: [SIMD2<Float>] = [], I: [UInt32] = []
         for id in ids {
             let r = rest[id]!, l = look(id), base = UInt32(P.count), tx = r.q.act([1, 0, 0]), ty = r.q.act([0, 1, 0])
-            for p in l.shape.pos { P.append(r.q.act(p) + r.at); T.append(tx); B.append(ty) }
+            for p in l.shape.pos { P.append(r.q.act(p * r.s) + r.at); T.append(tx); B.append(ty) }
             for n in l.shape.nor { N.append(r.q.act(n)) }
             U += l.uv; for i in l.shape.idx { I.append(base + i) }
         }
@@ -92,6 +92,17 @@ final class TileBatches {
             for id in ids { self.rest[id]!.chunk = self.serial; entities[id]?.isEnabled = false }
             self.merged += ids.count
         }
+    }
+    /// 桌面上每张牌现在占着的地方。停着的用记下来的，正在动的读最新位置。
+    func boxes(_ entities: [Int: Entity]) -> [TileBox] {
+        var out: [TileBox] = []
+        out.reserveCapacity(rest.count)
+        let half = SIMD3<Float>(Dim.tileW, Dim.tileH, Dim.tileD) / 2
+        for (id, r) in rest where r.at.y > 0.6 || r.frames < 2 {
+            if r.frames < 2, let t = entities[id]?.transform { if t.translation.y > 0.74 { out.append(TileBox(c: t.translation, q: t.rotation, h: half * t.scale.x)) } }
+            else if r.at.y > 0.74 { out.append(TileBox(c: r.at, q: r.q, h: half * r.s)) }
+        }
+        return out
     }
     var count: Int { chunks.count }
 }

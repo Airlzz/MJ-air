@@ -13,11 +13,14 @@ targets:
     platform: iOS
     sources:
       - path: MahjongApp
-        excludes: ["Characters", "Characters/**", "Voice", "Voice/**"]
+        excludes: ["Characters", "Characters/**", "Voice", "Voice/**", "Music", "Music/**"]
       - path: MahjongApp/Characters
         type: folder
         buildPhase: resources
       - path: MahjongApp/Voice
+        type: folder
+        buildPhase: resources
+      - path: MahjongApp/Music
         type: folder
         buildPhase: resources
     info:

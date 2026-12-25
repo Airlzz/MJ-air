@@ -9,7 +9,6 @@ struct KongKeMahjongApp: App {
         WindowGroup {
             RootView()
                 .statusBarHidden()
-                .persistentSystemOverlays(.hidden)
                 .preferredColorScheme(.dark)
                 .environment(\.locale, Locale(identifier: "zh_CN"))
         }
@@ -131,6 +130,9 @@ struct RootView: View {
         .animation(.easeInOut(duration: 0.4), value: controller == nil)
         .animation(.easeOut(duration: 0.35), value: gate)
         .background(Color.black)
+        // 牌桌上：底边往上划要划两次才回桌面（藏起白条的话系统就不给这个保护，所以打牌时留着它，只是变暗）
+        .persistentSystemOverlays(controller == nil ? .hidden : .automatic)
+        .defersSystemGestures(on: controller == nil ? [] : .bottom)
         .onChange(of: phase) { _, p in
             switch p {
             case .active: SoundEngine.shared.resume(); link.probe()          // 回到前台先看看连接还活着没有
