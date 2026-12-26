@@ -1,5 +1,5 @@
 [Unit]
-Description=三个敌人公网服务器
+Description=上桌麻将公网服务器
 After=network-online.target
 Wants=network-online.target
 

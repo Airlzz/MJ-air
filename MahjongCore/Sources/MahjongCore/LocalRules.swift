@@ -1,6 +1,6 @@
 import Foundation
 
-// 日本立直、上海敲麻、武汉、长沙、杭州、东北、福州、贵阳。
+// 日本立直、上海敲麻、武汉、长沙、杭州、东北、福州、贵阳、无锡。
 // 各地本来就有很多版本，这里每种固定取一套常见打法，具体口径写在每个预设的注释和规则页里。
 
 public extension RuleSet {
@@ -10,7 +10,7 @@ public extension RuleSet {
                         summary: "136 张 · 立直 · 宝牌 · 一番起和 · 振听",
                         tileSet: TileSetSpec(), scoring: .riichi)
         r.allowChi = true; r.ready = .riichi; r.sevenPairs = true; r.sevenPairsAllowsFourOfKind = false
-        r.thirteenOrphans = true; r.minFan = 1; r.deadWallSize = 14; r.baseScore = 1; r.startingScore = 25000
+        r.thirteenOrphans = true; r.minFan = 1; r.deadWallSize = 14
         return r
     }
     /// 上海敲麻：144 张，中发白和 8 张花都算花；听牌必须先敲牌才能胡；
@@ -20,7 +20,7 @@ public extension RuleSet {
                         summary: "144 张 · 中发白算花 · 先敲牌再胡 · 可吃碰杠 · 封顶勒子",
                         tileSet: TileSetSpec(flowers: true), scoring: .shanghai)
         r.allowChi = true; r.ready = .required; r.flowersAsBonus = true; r.dragonsAsFlowers = true
-        r.sevenPairs = false; r.baseScore = 1
+        r.sevenPairs = false
         return r
     }
     /// 武汉红中赖子杠：120 张；翻一张，下一张是赖子；红中、赖子可以单张开杠；
@@ -29,7 +29,7 @@ public extension RuleSet {
         var r = RuleSet(variant: .wuhan, name: "武汉红中杠", region: "湖北 · 武汉",
                         summary: "120 张 · 翻赖子 · 红中杠 · 必须开口 · 二五八将",
                         tileSet: TileSetSpec(winds: false), scoring: .wuhan)
-        r.allowChi = true; r.sevenPairs = false; r.loneKongKinds = [.red]; r.fanCap = 6; r.baseScore = 2; r.multipleWinners = false
+        r.allowChi = true; r.sevenPairs = false; r.loneKongKinds = [.red]; r.fanCap = 6; r.multipleWinners = false
         return r
     }
     /// 长沙麻将：108 张；小胡要二五八将，大胡乱将；起手胡当场收分；扎两鸟，中谁谁那份翻倍；庄家多一分。
@@ -37,7 +37,7 @@ public extension RuleSet {
         var r = RuleSet(variant: .changsha, name: "长沙麻将", region: "湖南 · 长沙",
                         summary: "108 张 · 二五八将 · 起手胡 · 大小胡 · 扎鸟",
                         tileSet: TileSetSpec(winds: false, dragons: false), scoring: .changsha)
-        r.allowChi = true; r.sevenPairs = true; r.openingWins = true; r.horseCount = 2; r.baseScore = 5
+        r.allowChi = true; r.sevenPairs = true; r.openingWins = true; r.horseCount = 2
         return r
     }
     /// 杭州麻将：136 张，白板是财神；只能自摸；爆头、财飘、杠开都翻倍；庄家输赢翻倍，连庄再翻。
@@ -45,15 +45,15 @@ public extension RuleSet {
         var r = RuleSet(variant: .hangzhou, name: "杭州麻将", region: "浙江 · 杭州",
                         summary: "136 张 · 白板财神 · 只能自摸 · 爆头 · 财飘",
                         tileSet: TileSetSpec(), scoring: .hangzhou)
-        r.allowChi = true; r.wildcard = .fixed(.white); r.allowDiscardWin = false; r.sevenPairs = true; r.baseScore = 5; r.multipleWinners = false
+        r.allowChi = true; r.wildcard = .fixed(.white); r.allowDiscardWin = false; r.sevenPairs = true; r.multipleWinners = false
         return r
     }
-    /// 东北（哈尔滨）：136 张；三门齐、有幺九、有刻子、开过门，报听后才能胡；第一家报听定宝。
+    /// 东北（哈尔滨）：136 张；三门齐、有幺九、有刻子、开过门，报听后才能胡；七对不受这几条限制；第一家报听定宝。
     static var dongbei: RuleSet {
         var r = RuleSet(variant: .dongbei, name: "东北麻将", region: "黑龙江 · 吉林 · 辽宁",
                         summary: "136 张 · 三门齐 · 有幺九 · 有刻子 · 开门报听 · 摸宝",
                         tileSet: TileSetSpec(), scoring: .dongbei)
-        r.allowChi = true; r.ready = .required; r.sevenPairs = false; r.treasure = true; r.fanCap = 6; r.baseScore = 1; r.multipleWinners = false
+        r.allowChi = true; r.ready = .required; r.treasure = true; r.fanCap = 6; r.multipleWinners = false
         return r
     }
     /// 福州：144 张，每人 16 张，字牌和花牌都算花；补完花翻一张定金；三金倒、金雀、金龙。
@@ -62,7 +62,7 @@ public extension RuleSet {
                         summary: "144 张 · 16 张手牌 · 字牌算花 · 开金 · 三金倒",
                         tileSet: TileSetSpec(flowers: true), scoring: .fuzhou)
         r.handSize = 16; r.allowChi = true; r.flowersAsBonus = true; r.dragonsAsFlowers = true; r.windsAsFlowers = true
-        r.openGold = true; r.sevenPairs = false; r.baseScore = 1; r.startingScore = 2000; r.multipleWinners = false
+        r.openGold = true; r.sevenPairs = false; r.multipleWinners = false
         return r
     }
     /// 贵阳捉鸡：108 张；不能吃；胡牌要缺一门；平胡点炮要有杠（通行证）；局末翻鸡，幺鸡、翻牌鸡、冲锋鸡、责任鸡和豆一起算。
@@ -70,7 +70,15 @@ public extension RuleSet {
         var r = RuleSet(variant: .guiyang, name: "贵阳捉鸡", region: "贵州 · 贵阳",
                         summary: "108 张 · 不能吃 · 缺一门 · 捉鸡 · 通行证",
                         tileSet: TileSetSpec(winds: false, dragons: false), scoring: .guiyang)
-        r.allowChi = false; r.sevenPairs = true; r.baseScore = 1
+        r.allowChi = false; r.sevenPairs = true
+        return r
+    }
+    /// 无锡：144 张，可吃碰杠；自摸要 2 花、点炮要 3 花；花数 × 2^番，30 花封顶（满贯），清一色、七对直接满贯，字一色、清碰、清七对双满贯。
+    static var wuxi: RuleSet {
+        var r = RuleSet(variant: .wuxi, name: "无锡麻将", region: "江苏 · 无锡",
+                        summary: "144 张 · 可吃碰杠 · 自摸 2 花点炮 3 花起胡 · 满贯封顶",
+                        tileSet: TileSetSpec(flowers: true), scoring: .wuxi)
+        r.allowChi = true; r.flowersAsBonus = true; r.sevenPairs = true
         return r
     }
 }
@@ -172,10 +180,11 @@ extension Scorer {
 
         case .dongbei:
             let kinds = ctx.allNaturalKinds
-            guard Set(kinds.filter(\.isNumbered).map(\.suit)).count == 3, kinds.contains(where: \.isTerminalOrHonor),
-                  i.blocks.contains(where: \.isTripletOrKong) || i.pair?.suit == .dragon,
-                  ctx.melds.contains(where: { !$0.isConcealed }) else { return nil }
-            if allTriplets(i) { items.append(FanItem("飘胡", 2)) }
+            guard i.isSevenPairs || Set(kinds.filter(\.isNumbered).map(\.suit)).count == 3 && kinds.contains(where: \.isTerminalOrHonor)
+                  && (i.blocks.contains(where: \.isTripletOrKong) || i.pair?.suit == .dragon)
+                  && ctx.melds.contains(where: { !$0.isConcealed }) else { return nil }
+            if i.isSevenPairs { items.append(i.quads > 0 ? FanItem("豪华七对", 3) : FanItem("七对", 2)) }
+            else if allTriplets(i) { items.append(FanItem("飘胡", 2)) }
             else if i.concealedSets.contains(where: { if case .sequence(let k) = $0 { return TileKind(k.index + 1) == ctx.winningTile }; return false }) { items.append(FanItem("夹胡", 1)) }
             if ctx.selfDraw { items.append(FanItem("自摸", 1)) }
             if ctx.kongReplacement { items.append(FanItem("杠上开花", 1)) }
@@ -222,6 +231,34 @@ extension Scorer {
             if ctx.robKong { items.append(FanItem("抢杠", 1)) }
             if ctx.selfDraw { items.append(FanItem("自摸", 1)) }
             return result(items, base * items.reduce(0) { $0 + $1.fan })
+
+        case .wuxi:
+            var flowers = ctx.flowers.count
+            for b in i.concealedSets where b.isTripletOrKong && b.base.isHonor { flowers += !ctx.selfDraw && b.base == ctx.winningTile ? 1 : 2 }      // 别人打的那张凑成的，算碰
+            for m in ctx.melds where m.kind != .chi {
+                let honor = m.baseKind.isHonor
+                if !m.kind.isKong { flowers += honor ? 1 : 0 } else if m.isConcealed { flowers += honor ? 4 : 2 } else { flowers += honor ? 3 : 1 }
+            }
+            let f = flush(ctx), trips = allTriplets(i)
+            var full = 0                                                    // 几个满贯
+            if f == .honorsOnly { items.append(FanItem("字一色", 6)); full = 2 }
+            else if f == .pure, trips { items.append(FanItem("清碰", 6)); full = 2 }
+            else if f == .pure, i.isSevenPairs { items.append(FanItem("清七对", 6)); full = 2 }
+            else if f == .pure { items.append(FanItem("清一色", 5)); full = 1 }
+            else if i.isSevenPairs { items.append(FanItem("七对", 5)); full = 1 }
+            else if f == .mixed, trips { items.append(FanItem("混碰", 5)); full = 1 }
+            if full > 0 { items.append(FanItem(full > 1 ? "双满贯" : "满贯", 0)); return result(items, base * 30 * full) }
+            guard flowers >= (ctx.selfDraw ? 2 : 3) else { return nil }
+            if f == .mixed { items.append(FanItem("混一色", 1)) }
+            if trips { items.append(FanItem("碰碰胡", 1)) }
+            if ctx.concealed.count == 2 { items.append(FanItem("大吊车", 1)) }
+            if ctx.kongReplacement { items.append(FanItem("杠开", 1)) }
+            if ctx.selfDraw { items.append(FanItem("自摸", 1)) }
+            let raw = flowers << items.reduce(0) { $0 + $1.fan }
+            if items.isEmpty { items.append(FanItem("平胡", 0)) }
+            items.append(FanItem("\(flowers) 花", 0))
+            if raw >= 30 { items.append(FanItem("满贯封顶", 0)) }
+            return result(items, base * min(30, raw))
         default: return nil
         }
     }
@@ -306,7 +343,7 @@ extension MahjongGame {
 
     func readyDiscards(seat: Int, from candidates: Set<Int>) -> Set<Int> {
         let p = players[seat]
-        if rules.ready == .riichi, p.isOpen || p.score < 1000 || wall.remaining < 4 { return [] }
+        if rules.ready == .riichi, p.isOpen || wall.remaining < 4 { return [] }
         var out = Set<Int>()
         for (_, same) in Dictionary(grouping: p.hand.filter { candidates.contains($0.id) }, by: \.kind) {
             var rest = p.hand
@@ -406,7 +443,7 @@ extension MahjongGame {
             if let f = from { pay(f, up(b * (w == dealer ? 6 : 4)) + (first ? 300 * h : 0)) }
             else { for p in payers { pay(p, up(b * (w == dealer || p == dealer ? 2 : 1)) + 100 * h) } }
             if first, pot > 0 { d[w] += pot; pot = 0 }
-        case .shanghai, .fuzhou:
+        case .shanghai, .fuzhou, .wuxi:
             if let f = from { pay(f, P) } else { for p in payers { pay(p, P) } }
         case .guiyang:
             if let f = from { pay(f, P) } else { for p in payers { pay(p, P) } }

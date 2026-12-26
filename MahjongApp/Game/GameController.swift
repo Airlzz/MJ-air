@@ -49,6 +49,11 @@ struct KeyTile: Identifiable, Equatable { let label: String; let kind: TileKind;
 final class GameController {
     let rules: RuleSet
     let scene: TableScene
+    /// 现在的视角（按钮、名牌位置跟着它变）。
+    private(set) var viewing: CameraMode = .lookUp
+    private var seated: CameraMode = .lookUp
+    /// 桌上最新打出来的那张牌：在名牌旁边放大显示，手机小也不会漏看。
+    private(set) var latest: (seat: Int, tile: Tile)?
     private(set) var game: MahjongGame
 
     let humanSeat = 0
@@ -133,6 +138,7 @@ final class GameController {
         let seatNames = (0..<4).map(Cast.name)
         self.names = seatNames
         self.game = MahjongGame(rules: rules, seed: seed, names: seatNames, dealer: 0)
+        scene.quietWins = rules.quietWins; scene.showsKong = rules.showsConcealedKong
         self.scores = Array(repeating: rules.startingScore, count: 4)
         self.rounds = link?.room?.rules.totalRounds ?? rules.totalRounds
         self.log = MatchLog(start: rules.startingScore)
@@ -159,12 +165,12 @@ final class GameController {
             await self.scene.buildRoom()
             self.scene.setTable(hand: self.link?.room?.handWash ?? Pref.handWash)
             await self.scene.prepareTiles(self.rules.tileSet.makeTiles())
-            if let v = UserDefaults.standard.object(forKey: "cameraMode") as? Int, let m = CameraMode(rawValue: v) { self.scene.applyCamera(m) } else { self.scene.applyCamera(.lookUp) }
+            self.setCamera((UserDefaults.standard.object(forKey: "cameraMode") as? Int).flatMap(CameraMode.init) ?? .lookUp, keep: false)
             self.loading = false
             let env = ProcessInfo.processInfo.environment
             if env["MJ_PLAY"] != nil {
                 self.autoPlay = true
-                if let m = env["MJ_MODE"].flatMap(Int.init).flatMap(CameraMode.init) { self.scene.applyCamera(m) }
+                if let m = env["MJ_MODE"].flatMap(Int.init).flatMap(CameraMode.init) { self.setCamera(m, keep: false) }
                 if let v = env["MJ_SPEED"].flatMap(Double.init) { self.scene.animator.speed = v }
                 self.scene.logFrames = true
             }
@@ -765,15 +771,18 @@ final class GameController {
         }
     }
 
-    func cycleCamera() {
-        let all = CameraMode.allCases
-        let next = all[(scene.cameraMode.rawValue + 1) % all.count]
-        scene.applyCamera(next)
+    /// 俯视和座位视角来回切。
+    func flipCamera() {
+        if scene.cameraMode == .overhead { setCamera(seated) } else {
+            setCamera(.overhead)
+        }
     }
 
-    func setCamera(_ m: CameraMode) {
+    func setCamera(_ m: CameraMode, keep: Bool = true) {
+        viewing = m
+        if m.isFirstPerson { seated = m }
         scene.applyCamera(m)
-        if m != .free { UserDefaults.standard.set(m.rawValue, forKey: "cameraMode") }      // 下次进来还用这个视角
+        if keep, m != .free { UserDefaults.standard.set(m.rawValue, forKey: "cameraMode") }      // 下次进来还用这个视角
     }
 
     /// 我当前听什么（界面提示用）。
@@ -882,6 +891,7 @@ final class GameController {
             log.note([e])
             switch e {
             case .handStarted(let info):
+                latest = nil
                 handNumber = info.handNumber
                 dealer = info.dealer
                 roundWind = info.roundWind
@@ -945,10 +955,12 @@ final class GameController {
 
             case .discarded(let seat, let tile):
                 turnSeat = seat
+                latest = (seat, tile)
                 say("t\(tile.kind.index)", seat: seat, urgent: false)
                 await scene.animateDiscard(seat: seat, tile: tile)
 
             case .claimed(let seat, let option, let meld, let from):
+                latest = nil
                 let text: String
                 switch option {
                 case .chi: text = "吃"; say("chi", seat: seat)
@@ -968,6 +980,7 @@ final class GameController {
                 callout(seat, text)
                 say("kong", seat: seat)
                 await scene.animateKong(seat: seat, meld: meld)
+                if meld.isConcealed { debugLog("MJ ANGANG 座位\(seat) \(meld.baseKind.name)") }
 
             case .passed:
                 break
@@ -1038,7 +1051,7 @@ final class GameController {
                 say(bird ? "bird" : "horse", seat: seat, urgent: false)
                 await scene.animateHorses(tiles, hits: hits, seat: seat) { [weak self] t in self?.horseShow?.tiles.append(t) }
                 let points = rules.horseAllHit ? tiles.reduce(0) { $0 + ($1.kind.isNumbered ? $1.kind.rank : 10) } : hits.count
-                horseShow?.summary = bird ? (points > 0 ? "中 \(points) 鸟，那份翻倍" : "没中鸟") : points > 0 ? "中 \(points) 马，得分 ×\(points + 1)" : "没中马"
+                horseShow?.summary = bird ? (points > 0 ? "中 \(points) 鸟，那份翻倍" : "没中鸟") : points > 0 ? "中 \(points) 马，底 1 + \(points) = ×\(points + 1)" : "没中马"
                 try? await Task.sleep(for: .seconds(1.8))
                 horseShow = nil
 
@@ -1058,9 +1071,9 @@ final class GameController {
                 turnSeat = nil
                 scene.setTurn(nil)
                 var show = Set(result.wins.map(\.seat))
-                if link == nil, result.isExhaustiveDraw {                         // 要验牌的玩法才摊开，别的都扣着
-                    if [.sichuan, .guiyang].contains(rules.scoring) { show = [0, 1, 2, 3] }
-                    if rules.scoring == .riichi { show = Set((0..<4).filter { s in game.players[s].ready || result.notes.contains { $0.hasPrefix("听牌") && $0.contains(names[s]) } }) }
+                if link == nil {                                                 // 红中、广东一起倒牌；要验牌的玩法流局才摊开；别的都扣着
+                    let tenpai = Set((0..<4).filter { s in game.players[s].ready || result.notes.contains { $0.hasPrefix("听牌") && $0.contains(names[s]) } })
+                    show.formUnion(rules.seatsToShow(draw: result.isExhaustiveDraw, tenpai: tenpai))
                 }
                 if link != nil { show = Set((0..<4).filter { s in !result.finalHands[s].contains { $0.kind.isHidden } }) }      // 服务器给了牌面的才摊开
                 scene.revealAll(hands: result.finalHands, show: show)
@@ -1068,7 +1081,7 @@ final class GameController {
                     callout(humanSeat, "流局", big: true)
                     say("draw", seat: Int.random(in: 1...3), urgent: false)
                 }
-                try? await Task.sleep(for: .seconds(1.6))
+                try? await Task.sleep(for: .seconds(show.count == 4 ? 3.4 : 1.6))          // 四家都亮了牌，留时间看
                 if !autoPlay || ProcessInfo.processInfo.environment["MJ_RECORD"] != nil { PlayerRecord.shared.add(result, seat: humanSeat, variant: rules.variant) }
                 phase = .handOver(result)
                 if link != nil, ProcessInfo.processInfo.environment["MJ_NETBOT"] != nil {

@@ -126,9 +126,12 @@ public struct SeatLens: Sendable {
     public let seat: Int
     /// 真编号 → 临时编号。每局重新打乱，从编号推不出是什么牌。
     public let mask: [Int]
+    /// 血战里胡的人手牌先不公开；川麻暗杠亮一张。
+    public var quietWins = false, showsKong = false
     private let unmask: [Int: Int]
 
-    public init(seat: Int, mask: [Int]) {
+    public init(seat: Int, mask: [Int], rules: RuleSet? = nil) {
+        quietWins = rules?.quietWins ?? false; showsKong = rules?.showsConcealedKong ?? false
         self.seat = seat
         self.mask = mask
         unmask = Dictionary(uniqueKeysWithValues: mask.enumerated().map { ($1, $0) })
@@ -144,7 +147,7 @@ public struct SeatLens: Sendable {
 
     func meld(_ m: Meld, owner: Int, all: Bool = false) -> Meld {
         let see = all || !m.isConcealed || owner == seat
-        return Meld(kind: m.kind, tiles: m.tiles.map { tile($0, see) }, claimed: m.claimed.map(open), fromSeat: m.fromSeat.map(local))
+        return Meld(kind: m.kind, tiles: m.tiles.enumerated().map { tile($1, see || (showsKong && $0 == 3)) }, claimed: m.claimed.map(open), fromSeat: m.fromSeat.map(local))
     }
 
     /// showHands：流局要验牌的座位（真实座位号）。
@@ -165,7 +168,7 @@ public struct SeatLens: Sendable {
         case .claimed(let s, let o, let m, let f): return .claimed(seat: local(s), option: o, meld: meld(m, owner: s), from: local(f))
         case .kongDeclared(let s, let m): return .kongDeclared(seat: local(s), meld: meld(m, owner: s))
         case .passed(let s): return .passed(seat: local(s))
-        case .won(let r): return .won(record(r))
+        case .won(let r): return .won(record(r, secret: quietWins && r.seat != seat))
         case .horsesRevealed(let s, let ts, let h): return .horsesRevealed(seat: local(s), tiles: ts.map(open), hits: h.map(open))
         case .scoreChanged(let c): return .scoreChanged(ScoreChange(deltas: rotate(c.deltas), reason: c.reason))
         case .handEnded(let r): return .handEnded(result(r, show: showHands))
@@ -176,16 +179,18 @@ public struct SeatLens: Sendable {
         case .treasureSet(let s, let k): return .treasureSet(seat: local(s), kind: s == seat ? k : .hidden)
         }
     }
-    func record(_ r: WinRecord) -> WinRecord {
-        var x = WinRecord(id: r.id, seat: local(r.seat), fromSeat: r.fromSeat.map(local), tile: open(r.tile), evaluation: r.evaluation,
-                          concealed: r.concealed.map(open), melds: r.melds.map { meld($0, owner: r.seat, all: true) })
+    func record(_ r: WinRecord, secret: Bool = false) -> WinRecord {
+        var ev = r.evaluation
+        if secret { ev.shape = .standard(Decomposition(pair: r.tile.kind, sets: [])) }          // 牌型里写着整手牌，也不能给
+        var x = WinRecord(id: r.id, seat: local(r.seat), fromSeat: r.fromSeat.map(local), tile: open(r.tile), evaluation: ev,
+                          concealed: r.concealed.map { tile($0, !secret || $0.id == r.tile.id) }, melds: r.melds.map { meld($0, owner: r.seat, all: !secret) })
         x.horses = r.horses.map(open); x.horseHits = r.horseHits.map(open); x.horsePoints = r.horsePoints
         x.deltas = rotate(r.deltas); x.isRobKong = r.isRobKong
         return x
     }
     func result(_ r: HandResult, show: Set<Int>) -> HandResult {
         let open_ = show.union(r.wins.map(\.seat)).union([seat])
-        return HandResult(wins: r.wins.map(record), isExhaustiveDraw: r.isExhaustiveDraw, deltas: rotate(r.deltas), notes: r.notes, nextDealer: local(r.nextDealer),
+        return HandResult(wins: r.wins.map { record($0) }, isExhaustiveDraw: r.isExhaustiveDraw, deltas: rotate(r.deltas), notes: r.notes, nextDealer: local(r.nextDealer),
                           finalHands: rotate(r.finalHands.enumerated().map { s, h in h.map { tile($0, open_.contains(s)) } }),
                           finalMelds: rotate(r.finalMelds.enumerated().map { s, m in m.map { meld($0, owner: s, all: true) } }))
     }

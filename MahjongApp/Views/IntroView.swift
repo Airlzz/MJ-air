@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 进牌桌的片头：上下黑边，先报玩法，再把三个敌人一个个介绍出来。画面在 Lounge.swift 里演，这里只管字幕。
+/// 进牌桌的片头：上下黑边，先报玩法，再把三位牌友一个个介绍出来。画面在 Lounge.swift 里演，这里只管字幕。
 struct IntroView: View {
     let beat: IntroBeat
     let mode: String
@@ -8,7 +8,7 @@ struct IntroView: View {
     let foes: [Int: (name: String, line: String)]
     @Environment(\.accessibilityReduceMotion) private var still
 
-    /// 谁配哪张牌：李姐做大牌是發，阿强冲得猛是中，王叔装没事是白。
+    /// 谁配哪张牌：下家發、对家中、上家萬。
     static let face = [1: 2, 2: 0, 3: 1]
     static let color = [1: Flat.blue, 2: Flat.green, 3: Color(red: 0.86, green: 0.20, blue: 0.13)]
 
@@ -48,7 +48,7 @@ struct IntroView: View {
         return HStack(alignment: .bottom, spacing: 18) {
             FoeFace(index: Self.face[s] ?? 0).frame(width: 112, height: 150).rotationEffect(.degrees(-7)).modifier(Slam(delay: 0.12, from: -260))
             VStack(alignment: .leading, spacing: 4) {
-                Text("敌人 \(["一", "二", "三"][k - 1])").font(.system(size: 17, weight: .heavy)).tracking(3)
+                Text(["上家", "对家", "下家"][k - 1]).font(.system(size: 17, weight: .heavy)).tracking(3)
                     .padding(.horizontal, 12).frame(height: 30).background(Self.color[s] ?? Flat.felt).modifier(Slam(delay: 0.20, from: -200))
                 Text(f.name).font(.system(size: 70, weight: .black)).lineLimit(1).minimumScaleFactor(0.45).modifier(Slam(delay: 0.24, from: -240))
                 Text(f.line).font(.system(size: 19, weight: .bold)).lineLimit(1).minimumScaleFactor(0.7).modifier(Slam(delay: 0.34, from: -160))

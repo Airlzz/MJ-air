@@ -92,6 +92,17 @@ final class PlayerRecord {
         let from = steps[i - 1].0
         return (steps[i].1, steps[i].0 - hands, Double(hands - from) / Double(steps[i].0 - from))
     }
+    /// 等级：打一局 10 点，胡了再加 15，自摸再加 5。越往上越慢。
+    private var points: Int { hands * 10 + wins * 15 + selfDraws * 5 }
+    private static func need(_ l: Int) -> Int { 15 * l * (l - 1) }
+    var level: Int { var l = 1; while l < 99, points >= Self.need(l + 1) { l += 1 }; return l }
+    var levelProgress: Double { let l = level; return l >= 99 ? 1 : Double(points - Self.need(l)) / Double(Self.need(l + 1) - Self.need(l)) }
+    /// 今日目标：打三局、胡一把、自摸一次。只是个小目标，没有奖励，也不催人。
+    struct Goal: Identifiable { let name: String, now: Int, goal: Int; var done: Bool { now >= goal }; var id: String { name } }
+    var today: [Goal] {
+        let t = recent.filter { Calendar.current.isDateInToday($0.date) }
+        return [Goal(name: "打三局", now: min(3, t.count), goal: 3), Goal(name: "胡一把", now: min(1, t.filter(\.won).count), goal: 1), Goal(name: "自摸", now: min(1, t.filter(\.selfDraw).count), goal: 1)]
+    }
     var title: String {
         switch hands { case 0: return "新来的"; case ..<20: return "生面孔"; case ..<100: return "熟客"; case ..<300: return "老牌友"; default: return "镇店之宝" }
     }

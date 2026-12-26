@@ -67,7 +67,7 @@ extension TableScene {
     func grip(_ p: SIMD3<Float>) -> Transform { Transform(translation: p + [0, 0.028, 0]) }
 
     /// 自己的手牌放大以后，捏的地方也要高一点，手指才不会扎进牌里。
-    private func gripHigh(_ seat: Int, _ p: SIMD3<Float>, _ scale: Float) -> Transform { grip(p + [0, isFirstPerson(seat) ? (scale - 1) * Dim.tileH * 0.42 : 0, 0]) }
+    private func gripHigh(_ seat: Int, _ p: SIMD3<Float>, _ scale: Float) -> Transform { grip(p + [0, (scale - 1) * (isFirstPerson(seat) ? Dim.tileH * 0.42 : Dim.tileD * 0.5), 0]) }
     private func ownScale(_ seat: Int, at p: SIMD3<Float>) -> Float {
         guard isFirstPerson(seat), Self.seatRotation(seat).inverse.act(p).z > 0.385 else { return 1 }
         return (seats[seat].hand + (seats[seat].drawn.map { [$0] } ?? [])).compactMap { entities[$0.id] }.first { simd_distance($0.position, p) < 0.02 }?.scale.x ?? 1
@@ -466,17 +466,13 @@ extension TableScene {
             m.hand = m.hand.sortedForHand(wildcard: wildKind)
         }
         drawnOnTop.remove(tile.id)
-        var final = placeDiscard(seat: seat, index: m.discards.count)
-        if sideways.contains(seat) {                        // 立直宣言牌横着放
-            final.rotation = Self.seatRotation(seat) * simd_quatf(angle: .pi / 2, axis: [0, 1, 0]) * Self.faceUp
-            sideways.remove(seat)
-        }
+        let final = placeDiscard(seat: seat, index: m.discards.count, across: sideways.remove(seat) != nil)          // 立直宣言牌横着放
         discardPlacement[tile.id] = final
         m.discards.append(tile)
         if selected == tile.id { selected = nil }
         guard let e = entities[tile.id] else { seats[seat] = m; return }
         let first = isFirstPerson(seat), c = person(seat)
-        let q = Self.seatRotation(seat), top = Dim.tableY, half = Dim.tileD / 2 + 0.0003
+        let q = Self.seatRotation(seat), top = Dim.tableY, big = final.scale.x, half = Dim.tileD * big / 2 + 0.0003
         func ax(_ a: Float, _ v: SIMD3<Float>) -> simd_quatf { simd_quatf(angle: a, axis: v) }
         func local(_ r: simd_quatf) -> simd_quatf { q * r * q.inverse * final.rotation }          // 在落点姿势上再转一点
         func clack(_ v: Float) { SoundEngine.shared.play(.clack, seat: seat, volume: v) }
@@ -528,7 +524,7 @@ extension TableScene {
             if style == .spin { await whirl(e, from: go, to: final, turns: Bool.random() ? 1 : -1, seat: seat, seconds: 0.42) }
             else { await animator.move(e, to: final, duration: 0.24, ease: .easeOut) }
         case .toss:                                         // 抛：手在半路松开，牌飞过去，落桌弹一下
-            let from = Transform(rotation: q * ax(-0.75, [1, 0, 0]) * ax(Float.random(in: -0.2...0.2), [0, 0, 1]),
+            let from = Transform(scale: final.scale, rotation: q * ax(-0.75, [1, 0, 0]) * ax(Float.random(in: -0.2...0.2), [0, 0, 1]),
                                  translation: simd_mix(lift.translation, final.translation, [0.42, 0.42, 0.42]) * [1, 0, 1] + [0, top + Float.random(in: 0.085...0.115), 0])
             await carry(seat, tile: e, to: from, duration: 0.20, arc: 0.012, ease: .easeInOut)
             c?.setGrip(1, 0)
@@ -555,7 +551,7 @@ extension TableScene {
             await carry(seat, tile: e, to: final, duration: Double.random(in: 0.24...0.34), arc: 0, ease: .easeInOut)
         case .topple:                                       // 立着磕在桌上，手指一拨，倒下去
             var stand = final
-            stand.translation = final.translation + q.act([0, Dim.tileH / 2 - half, Dim.tileH / 2 - half])
+            stand.translation = final.translation + q.act([0, Dim.tileH * big / 2 - half, Dim.tileH * big / 2 - half])
             stand.rotation = local(ax(.pi / 2, [1, 0, 0]))
             await carry(seat, tile: e, to: stand, arc: 0.036)
             clack(0.6)
@@ -643,9 +639,9 @@ extension TableScene {
     }
     /// 绕着底边倒下（越倒越快）。
     private func hinge(_ e: Entity, from: Transform, to: Transform, seat: Int, seconds: Double) async {
-        let t0 = animator.time, q = Self.seatRotation(seat)
-        let pivot = from.translation + q.act([0, -Dim.tileH / 2, -Dim.tileD / 2])          // 靠里的底边
-        let arm = from.translation - pivot, end = pivot + q.act([0, Dim.tileD / 2 + 0.0003, -Dim.tileH / 2])
+        let t0 = animator.time, q = Self.seatRotation(seat), H = Dim.tileH * to.scale.x, D = Dim.tileD * to.scale.x
+        let pivot = from.translation + q.act([0, -H / 2, -D / 2])          // 靠里的底边
+        let arm = from.translation - pivot, end = pivot + q.act([0, D / 2 + 0.0003, -H / 2])
         await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
             var done = false
             animator.every { now in
@@ -697,7 +693,7 @@ extension TableScene {
         sticks.addChild(bar)
         bar.transform = world(seat, [0.30, 0.02, 0.38], Self.upright)
         await reach(seat, to: bar.position, hurry: 0.8)
-        await carry(seat, tile: bar, to: world(seat, [0, 0.0025, 0.104], Self.upright), arc: 0.05)
+        await carry(seat, tile: bar, to: world(seat, [0, 0.0035, 0.097], Self.upright), arc: 0.05)
         SoundEngine.shared.play(.clack, seat: seat, volume: 0.35)
     }
 
@@ -829,7 +825,7 @@ extension TableScene {
 
     // MARK: 胡牌、抓马
 
-    /// 胡牌：先把胡的那张亮出来，再双手把手牌“推倒”。
+    /// 胡牌：先把胡的那张亮出来，再双手把手牌“推倒”。血战不推，手牌扣到局末。
     func animateWin(_ record: WinRecord) async {
         let s = record.seat
         settle(s)
@@ -857,6 +853,7 @@ extension TableScene {
             SoundEngine.shared.play(.clack, seat: s, volume: 1.2)
         }
         attract(world(s, [0, 0, 0.38], Self.upright).translation, except: s)
+        if quietWins { layout(s); relax(s); await animator.wait(0.25); return }
         // 两只手扶住整排牌，往前一推，“啪”地亮出来
         if let c = person(s) {
             let (x0, x1) = rackSpan(s), l = x0 + 0.09, r = max(l + 0.12, min(0.30, x1 - 0.03))
@@ -880,10 +877,11 @@ extension TableScene {
     func animateHorses(_ list: [Tile], hits: [Tile], seat: Int, onReveal: (Tile) -> Void) async {
         settle(seat)
         let hitIDs = Set(hits.map(\.id))
+        let lie = Dim.tileD / 2 + 0.0003 + (seats[seat].discards.count > 6 ? Dim.tileD * Self.riverScale + 0.0003 : 0)          // 河里摆到第二排了，就搁在河牌上面
         for (k, t) in list.enumerated() {
             guard let e = entities[t.id] else { continue }
             let x = (Float(k) - Float(list.count - 1) / 2) * (Dim.tileW + 0.005)
-            let down = world(seat, [x, Dim.tileD / 2 + 0.0003, 0.245], Self.faceDown)
+            let down = world(seat, [x, lie, 0.245], Self.faceDown)
             attract(down.translation, except: seat)
             let helper = await handOver(seat, [e])
             await reach(seat, to: e.position, hurry: 0.85)
@@ -892,7 +890,7 @@ extension TableScene {
             await carry(seat, tile: e, to: down, arc: 0.05)
             horses.append(t)
             let hit = hitIDs.contains(t.id)
-            let up = world(seat, [x, Dim.tileD / 2 + 0.0003, hit ? 0.225 : 0.245], Self.faceUp)
+            let up = world(seat, [x, lie, hit ? 0.225 : 0.245], Self.faceUp)
             person(seat)?.setRoll(1, 0.8)
             await animator.move(e, to: up, duration: 0.26, arc: 0.045)
             person(seat)?.setRoll(1, 0)

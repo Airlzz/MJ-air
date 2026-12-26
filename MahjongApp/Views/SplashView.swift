@@ -1,134 +1,131 @@
+import AVFoundation
 import SwiftUI
 
-/// 开场：三张牌笑眯眯地落下来——“坐下之前是朋友”，下一秒一起变脸，亮出名字。后台同时在搭棋牌室。
+/// 开场“上桌”：镜头贴着台呢掠过一排牌，一张“中”从天上拍下来，四周的牌震得一跳，镜头拉开，“上桌麻将”四个金字一个个落到桌上。
+/// 画面是预先渲染好的短片（Tools/make_brand.py），由硬件解码，后台同时搭棋牌室也不会卡；这里管声音、震动、小字和收尾。
 struct SplashView: View {
     var ready: Bool
     var onLeave: () -> Void
     var onDone: () -> Void
-    @State private var landed = 0
-    @State private var squash = [false, false, false]
-    @State private var foe = false              // 变脸了
-    @State private var shake: CGFloat = 0
+    @State private var film = Film()
     @State private var line = false
+    @State private var push = false             // 等加载时镜头还在慢慢往前推
     @State private var held = false
     @State private var leaving = false
     @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
         ZStack {
-            ZStack {
-                Flat.felt
-                RadialGradient(colors: [.white.opacity(0.20), .clear], center: .init(x: 0.5, y: 0.36), startRadius: 10, endRadius: 520)
-                RadialGradient(colors: [.clear, Flat.night], center: .init(x: 0.5, y: 0.42), startRadius: 130, endRadius: 620).opacity(foe ? 1 : 0)
+            Color.black.ignoresSafeArea()
+            FilmView(player: film.player).ignoresSafeArea()
+                .scaleEffect(leaving && !still ? 1.35 : push && !still ? 1.05 : 1, anchor: .init(x: 0.5, y: 0.5))
+            GoldDust().ignoresSafeArea().opacity(line ? 1 : 0)
+            GeometryReader { g in
+                let h = g.size.height
+                VStack(spacing: 5) {
+                    Text("人齐了，上桌！").font(.system(size: h * 0.052, weight: .heavy)).tracking(h * 0.014)
+                        .foregroundStyle(LinearGradient(colors: Hue.gold, startPoint: .top, endPoint: .bottom)).shadow(color: .black.opacity(0.6), radius: 5, y: 1)
+                    Text(held && !ready ? "正在开门营业…" : "本游戏不涉及赌博，仅供娱乐，禁止赌博").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white.opacity(0.82)).contentTransition(.opacity)
+                }
+                .offset(y: line ? 0 : 10).opacity(line ? 1 : 0)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom).padding(.bottom, h * 0.035)
             }
             .ignoresSafeArea()
-            .opacity(leaving ? 0 : 1)
-
-            FitScale {
-                ZStack {
-                    VStack(spacing: 0) {
-                        HStack(alignment: .bottom, spacing: foe ? 2 : 20) { ForEach(0..<3, id: \.self) { card($0) } }
-                            .frame(height: 210)
-                            .offset(x: shake)
-                        ZStack {
-                            Text("坐下之前是朋友").font(.system(size: 24, weight: .bold)).tracking(5)
-                                .opacity(line && !foe ? 1 : 0).offset(y: line ? 0 : 10)
-                            Word(name: "name", height: 62, color: .white)
-                                .scaleEffect(foe ? 1 : 2.6).opacity(foe ? 1 : 0)
-                        }
-                        .frame(height: 92)
-                    }
-                    .foregroundStyle(.white)
-                    .scaleEffect(leaving && !still ? 1.5 : 1).blur(radius: leaving && !still ? 14 : 0)
-                    .offset(y: -14)
-                    VStack(spacing: 5) {
-                        Spacer()
-                        if held && !ready { Text("正在开门营业…").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white.opacity(0.75)) }
-                        NoGambling(size: 13)
-                    }
-                    .padding(.bottom, 14).opacity(landed > 0 ? 1 : 0)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-            .opacity(leaving ? 0 : 1)
         }
+        .opacity(leaving ? 0 : 1)
         .contentShape(Rectangle())
-        .onTapGesture { if foe { held = true } }
+        .onTapGesture { if line { held = true } }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("三个敌人。坐下之前是朋友。本游戏不涉及赌博，仅供娱乐，禁止赌博")
+        .accessibilityLabel("上桌麻将。人齐了，上桌！本游戏不涉及赌博，仅供娱乐，禁止赌博")
         .onChange(of: ready) { leave() }
         .onChange(of: held) { leave() }
         .task { await play() }
     }
 
-    private func card(_ i: Int) -> some View {
-        let down = landed > i, mid = i == 1
-        return ZStack {
-            FoeFace(index: i, foe: false).opacity(foe ? 0 : 1)
-            FoeFace(index: i, foe: true).opacity(foe ? 1 : 0)
-        }
-        .frame(width: 142, height: 189)
-        .shadow(color: .black.opacity(0.35), radius: 14, y: 12)
-        .scaleEffect(x: squash[i] ? 1.08 : 1, y: squash[i] ? 0.88 : 1, anchor: .bottom)
-        .rotationEffect(.degrees(down ? (foe ? [-9, 0, 9][i] : [-3, 1.5, 4][i]) : [-26, 14, 30][i]), anchor: .bottom)
-        .scaleEffect(foe ? (mid ? 1.14 : 0.96) : 1, anchor: .bottom)
-        .offset(y: down ? 0 : -430)
-        .zIndex(mid ? 1 : 0)
-    }
-
     private func pause(_ t: Double) async { try? await Task.sleep(for: .seconds(t)) }
+    /// 跟着片子的时间走，不自己数秒：手机忙的时候声音也不会跟画面错开。
+    private func until(_ t: Double) async {
+        let end = Date().addingTimeInterval(t + 2)
+        while film.time < t, Date() < end, !Task.isCancelled { await pause(0.012) }
+    }
+    private func buzz(_ s: UIImpactFeedbackGenerator.FeedbackStyle) { if Pref.d.bool(forKey: "haptics") { UIImpactFeedbackGenerator(style: s).impactOccurred() } }
     private func play() async {
-        for i in 0..<3 { _ = FoeFace.image(i, true); _ = FoeFace.image(i, false) }
-        await pause(0.30)
-        for i in 0..<3 {
-            withAnimation(.easeIn(duration: 0.22)) { landed = i + 1 }
-            await pause(0.21)
-            SoundEngine.shared.play(.clack, volume: 1.0)
-            withAnimation(.easeOut(duration: 0.06)) { squash[i] = true }
-            await pause(0.07)
-            withAnimation(.spring(duration: 0.38, bounce: 0.55)) { squash[i] = false }
-            await pause(0.07)
+        if still { film.showEnd() } else {
+            await film.start()
+            await until(Film.slam)
+            SoundEngine.shared.play(.pushDown, volume: 1.0); SoundEngine.shared.play(.clack, volume: 1.0); buzz(.heavy)
+            for t in Film.letters {
+                await until(t)
+                SoundEngine.shared.play(.clack, volume: 0.75); buzz(.light)
+            }
+            await pause(0.25)
         }
-        withAnimation(.easeOut(duration: 0.35)) { line = true }
-        await pause(1.05)
-        // 变脸：先一起往下一蹲，再弹起来
-        withAnimation(.easeOut(duration: 0.10)) { squash = [true, true, true] }
-        await pause(0.11)
-        SoundEngine.shared.play(.pushDown, volume: 1.0)
-        withAnimation(.spring(duration: 0.32, bounce: 0.42)) { foe = true; squash = [false, false, false] }
-        if !still { for k in 0..<6 { withAnimation(.linear(duration: 0.035)) { shake = k % 2 == 0 ? 7 - CGFloat(k) : CGFloat(k) - 7 }; await pause(0.035) }; withAnimation(.linear(duration: 0.04)) { shake = 0 } }
-        await pause(1.45)
+        withAnimation(.easeOut(duration: 9)) { push = true }
+        withAnimation(.easeOut(duration: 0.6)) { line = true }
+        await pause(1.6)
         held = true
     }
 
     private func leave() {
         guard ready, held, !leaving else { return }
         onLeave()
-        withAnimation(.easeInOut(duration: 0.85)) { leaving = true }
-        Task { await pause(0.85); onDone() }
+        withAnimation(.easeInOut(duration: 0.8)) { leaving = true }
+        Task { await pause(0.8); onDone() }
     }
 }
 
-/// 开场结束后先什么都不放，只有房间和人。点一下屏幕，功能才浮出来。
+/// 开场短片。没有声轨，不会打断用户正在放的音乐。
+@MainActor
+final class Film {
+    /// 片子里的时刻（秒），跟 Tools/make_brand.py 里的 HIT、t0 对着：牌拍下来、四个字落地。
+    static let slam = 1.92, letters = [2.58, 2.71, 2.84, 2.97]
+    let player: AVPlayer
+    var time: Double { player.currentTime().seconds }
+    init() {
+        let u = Bundle.main.url(forResource: "opening", withExtension: "mp4") ?? Bundle.main.url(forResource: "opening", withExtension: "mp4", subdirectory: "UI")
+        player = AVPlayer(playerItem: u.map { AVPlayerItem(url: $0) })
+        player.isMuted = true
+        player.actionAtItemEnd = .pause          // 停在最后一帧
+        player.preventsDisplaySleepDuringVideoPlayback = false
+    }
+    /// 等第一帧备好再放，字幕和声音才对得上；备不好最多等一秒，不挡着进游戏。
+    func start() async {
+        for _ in 0..<50 where player.currentItem?.status != .readyToPlay { try? await Task.sleep(for: .seconds(0.02)) }
+        player.play()
+    }
+    func showEnd() { player.seek(to: CMTime(value: 396, timescale: 100), toleranceBefore: .zero, toleranceAfter: .positiveInfinity) }
+}
+private struct FilmView: UIViewRepresentable {
+    let player: AVPlayer
+    final class Layer: UIView { override class var layerClass: AnyClass { AVPlayerLayer.self } }
+    func makeUIView(context: Context) -> Layer {
+        let v = Layer(), l = v.layer as! AVPlayerLayer
+        l.player = player; l.videoGravity = .resizeAspectFill
+        v.isUserInteractionEnabled = false
+        return v
+    }
+    func updateUIView(_ v: Layer, context: Context) {}
+}
+
+/// 开场结束后只有房间、人和一个按钮。点屏幕哪里都行，点了功能才浮出来。
 struct StartGate: View {
     var onTap: () -> Void
     @State private var shown = false
-    @State private var glow = false
     var body: some View {
         Button(action: onTap) {
-            Text("点击屏幕开始").font(.system(size: 20, weight: .bold)).tracking(7).foregroundStyle(.white)
-                .shadow(color: .black.opacity(0.65), radius: 7, y: 1)
-                .opacity(glow ? 1 : 0.42)
-                .opacity(shown ? 1 : 0)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom).padding(.bottom, 26)
-                .contentShape(Rectangle())
+            ZStack(alignment: .bottom) {
+                GoldDust()
+                Text("点一下，上桌").font(.system(size: 23, weight: .black)).tracking(4).foregroundStyle(Hue.goldInk)
+                    .padding(.horizontal, 38).frame(height: 56).background(GameCard(colors: Hue.gold, radius: 28, sweep: true))
+                    .modifier(Breath()).scaleEffect(shown ? 1 : 0.7).opacity(shown ? 1 : 0).padding(.bottom, 26)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .ignoresSafeArea()
         .task {
-            try? await Task.sleep(for: .seconds(1.3))
-            withAnimation(.easeOut(duration: 0.8)) { shown = true }
-            withAnimation(.easeInOut(duration: 1.25).repeatForever(autoreverses: true)) { glow = true }
+            try? await Task.sleep(for: .seconds(0.7))
+            withAnimation(.spring(duration: 0.55, bounce: 0.4)) { shown = true }
         }
     }
 }

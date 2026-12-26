@@ -12,12 +12,12 @@ struct PlayPanel: View {
     static func color(_ v: VariantID) -> Color {
         switch v {
         case .sichuanBloodBattle, .hongzhong112, .guobiao, .wuhan, .changsha, .dongbei: return Flat.red
-        case .guangdongTuidao136, .guangdong100, .cantoneseJiPing, .hangzhou, .guiyang, .fuzhou: return Flat.green
+        case .guangdongTuidao136, .guangdong100, .cantoneseJiPing, .hangzhou, .guiyang, .fuzhou, .wuxi: return Flat.green
         default: return Flat.blue
         }
     }
     static func feature(_ r: RuleSet) -> String {
-        let special: [VariantID: String] = [.riichi: "立直宝牌", .shanghai: "敲牌算花", .wuhan: "红中赖子杠", .changsha: "起手胡扎鸟", .hangzhou: "白板财神", .dongbei: "报听摸宝", .fuzhou: "开金", .guiyang: "捉鸡"]
+        let special: [VariantID: String] = [.riichi: "立直宝牌", .shanghai: "敲牌算花", .wuhan: "红中赖子杠", .changsha: "起手胡扎鸟", .hangzhou: "白板财神", .dongbei: "报听摸宝", .fuzhou: "开金", .guiyang: "捉鸡", .wuxi: "数花起胡"]
         let k = special[r.variant] ?? (r.bloodBattle ? "血战到底" : r.wildcard != .none ? "红中癞子" : r.minFan > 0 ? "\(r.minFan) 番起胡" : r.allowChi ? "可吃碰杠" : "不能吃")
         return "\(r.tileSet.tileCount) 张 · \(k)"
     }
@@ -79,7 +79,8 @@ struct OptionsView: View {
     private var horses: Binding<Int> { Binding(get: { rules.horseAllHit ? 1 : rules.horseCount }, set: { rules.horseAllHit = $0 == 1; rules.horseCount = $0 }) }
     private var rounds: Binding<Int> { Binding(get: { rules.totalRounds }, set: { rules.rounds = $0 }) }
     private var seconds: Binding<Int> { Binding(get: { rules.turnTime }, set: { rules.turnSeconds = $0 }) }
-    private var bases: [Int] { let b = RuleSet.preset(rules.variant).baseScore; return [b, b * 2, b * 5, b * 10] }
+    private var streak: Binding<Int> { Binding(get: { rules.streakMode }, set: { rules.streakBonus = $0 }) }
+    private var hasScoring: Bool { rules.supportsHorses || rules.canCapFan || rules.canSetMinFan }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -90,13 +91,12 @@ struct OptionsView: View {
                         if online { row("出牌限时", "超时由电脑代打，连着两次就托管") { Choice(options: RuleSet.timeChoices.map { ($0, "\($0) 秒") }, pick: seconds) } }
                         row("洗牌", handWash ? "木桌，四个人一起搓牌，骰子用手抛" : "自动麻将机洗好升上来") { Choice(options: [(false, "自动"), (true, "手搓")], pick: $handWash) }
                     }
-                    group("算分") {
-                        if rules.scoring == .riichi { row("点数", "按日麻点数表算") { EmptyView() } } else { row("底分", "只记胜负，不能充值，也不能兑换") { Choice(options: bases.map { ($0, "\($0)") }, pick: $rules.baseScore) } }
-                        row("起始分", "每人开局时有多少分") { Choice(options: rules.startChoices.map { ($0, "\($0)") }, pick: $rules.startingScore) }
-                        if rules.supportsHorses { row(rules.scoring == .changsha ? "扎鸟" : "抓马", horseHelp) { Choice(options: rules.scoring == .changsha ? [(0, "不扎"), (2, "2"), (4, "4"), (6, "6")] : [(0, "不抓"), (2, "2"), (4, "4"), (6, "6"), (8, "8"), (1, "全中")], pick: horses) } }
+                    if hasScoring { group("算分") {
+                        if rules.supportsHorses { row(rules.scoring == .changsha ? "扎鸟" : "抓马", horseHelp) { Choice(options: horseOptions, pick: horses) } }
+                        if rules.canBonusStreak { row("连庄加码", streakHelp) { Choice(options: rules.horseAllHit || rules.horseCount == 0 ? [(0, "不加"), (1, "加分")] : [(0, "不加"), (1, "加分"), (2, "加马")], pick: streak) } }
                         if rules.canCapFan { row("封顶", "番数再多也只算到这里") { Choice(options: rules.capChoices.map { ($0, "\($0) 番") }, pick: $rules.fanCap) } }
                         if rules.canSetMinFan { row("起胡", "不够番数不能胡") { Choice(options: rules.minFanChoices.map { ($0, $0 == 0 ? "不限" : "\($0) 番") }, pick: $rules.minFan) } }
-                    }
+                    } }
                     if rules.canToggleDiscardWin || rules.canToggleMultiple || rules.canToggleSevenPairs || rules.canToggleRobKong || rules.canToggleExchange {
                         group("胡牌") {
                             if rules.canToggleDiscardWin { row("点炮胡", rules.allowDiscardWin ? "别人打的牌也能胡" : "只能自摸") { flip($rules.allowDiscardWin, "点炮胡") } }
@@ -132,11 +132,22 @@ struct OptionsView: View {
             c().fixedSize()
         }
     }
+    private var horseOptions: [(Int, String)] {
+        let n = rules.horseChoices.map { v in (v, v == 0 ? (rules.scoring == .changsha ? "不扎" : "不抓") : rules.scoring == .hongzhong ? "\(v)-\(v + 2)" : "\(v)") }
+        return rules.scoring == .changsha ? n : n + [(1, "爆炸马")]
+    }
+    private var streakHelp: String {
+        switch rules.streakMode {
+        case 1: return "每连一庄，和庄家的输赢多 1 分，跟着马一起翻"
+        case 2: return "庄家每连一庄，胡了多抓 2 张马"
+        default: return "庄家连着坐庄，不另外加"
+        }
+    }
     private var horseHelp: String {
-        if rules.horseAllHit { return "只抓 1 张，几点就算中几马，字牌算 10" }
+        if rules.horseAllHit { return "只翻 1 张，数字几就中几马，红中和字牌算 10。得分 = 底 1 + 中马数" }
         if rules.horseCount == 0 { return "胡牌后直接结算" }
         if rules.scoring == .changsha { return "翻 \(rules.horseCount) 张，落在谁头上谁那份翻倍" }
-        return (rules.scoring == .hongzhong ? "抓 \(rules.horseCount) 张，1、5、9 和红中算中" : "抓 \(rules.horseCount) 张，从庄家数到赢家算中") + "，得分 ×（1 + 中马数）"
+        return (rules.scoring == .hongzhong ? "有红中抓 \(rules.horseCount) 张，没红中抓 \(rules.horseCount + 2) 张；1、5、9 和红中算中" : "抓 \(rules.horseCount) 张，从庄家数到赢家算中") + "。得分 = 底 1 + 中马数"
     }
 }
 
@@ -185,9 +196,10 @@ struct RulesPanel: View {
         .wuhan: [("赖子", "翻开一张，它的下一张是赖子，能当任何牌。"), ("红中杠", "红中不能用来组牌，摸到就单张开杠；赖子也可以这样杠掉。手里有红中不能胡。"), ("开口", "必须吃、碰或明杠过才能胡。"), ("屁胡", "将要二、五、八，手里最多一张赖子当别的用。"), ("大胡", "清一色、将一色、碰碰胡、全求人、杠上开花、抢杠、海底，各 3 番，不限将。"), ("算分", "番数翻倍计，6 番封顶。红中杠、明杠 1 番，赖子杠、暗杠 2 番，没用赖子叫硬胡加 1 番。放炮的多付一倍。")],
         .changsha: [("起手胡", "发完牌就有四张一样（四喜）、没有二五八（板板胡）、缺一门（缺一色）、两副暗刻（六六顺），当场向三家收分。"), ("小胡", "将要二、五、八，点炮 1 份，自摸 2 份。"), ("大胡", "碰碰胡、清一色、七小对、将将胡、全求人、杠上开花、杠上炮、抢杠、海底，每样 6 份，不限将，可以叠加。"), ("扎鸟", "胡牌后翻牌，从庄家数起落在谁头上，谁那份翻倍。"), ("庄家", "输赢都多一份底。")],
         .hangzhou: [("财神", "白板是财神，能当任何牌；打出来别人不能吃碰。"), ("胡牌", "只能自摸，可以抢杠。"), ("爆头", "财神做将、别的都成牌了，摸什么都胡，翻一倍。"), ("财飘", "已经爆头还打出一张财神，再摸牌胡，每飘一次再翻一倍。"), ("庄家", "和庄家之间的输赢乘 2，连庄再翻，最多乘 8。")],
-        .dongbei: [("条件", "万条筒三门都要有，要有幺九或字牌，要有刻子（中发白做将也行），还要开过门。"), ("报听", "听牌后先按“听”，报了听才能胡，之后不能换牌。"), ("摸宝", "第一家报听时定一张宝牌，只有报听的人能看。摸到宝直接胡；正好听的就是宝，叫对宝。"), ("算分", "夹胡、自摸、杠开、庄家各 1 番，飘胡、摸宝 2 番，对宝 3 番。没开门的、放炮的多付一番。没报听就点炮，一个人包三家。")],
+        .dongbei: [("条件", "万条筒三门都要有，要有幺九或字牌，要有刻子（中发白做将也行），还要开过门。凑七对不受这些限制。"), ("报听", "听牌后先按“听”，报了听才能胡，之后不能换牌。"), ("摸宝", "第一家报听时定一张宝牌，只有报听的人能看。摸到宝直接胡；正好听的就是宝，叫对宝。"), ("算分", "夹胡、自摸、杠开、庄家各 1 番，飘胡、七对、摸宝 2 番，豪华七对、对宝 3 番。没开门的、放炮的多付一番。没报听就点炮，一个人包三家。")],
         .fuzhou: [("花", "东南西北中发白和八张花都算花，摸到就补。"), ("开金", "补完花翻一张，剩下三张同样的牌是金，能当任何牌。"), ("三金倒", "三张金都在手里，不管牌型直接胡。"), ("金雀 金龙", "两张金做将是金雀，三张金做一副是金龙。"), ("算分", "（5 + 花 + 金 + 杠 + 连庄）× 2，再加特殊胡：金龙 120、金雀 60、三金倒 40、天胡和无花无杠 30、一张花 15。自摸三家都付。"), ("本版", "没有抢金。")],
         .guiyang: [("缺一门", "胡牌时只能有两门花色。"), ("通行证", "平胡想胡别人打的牌，自己要先有杠；自摸不用。"), ("鸡", "幺鸡每张 1 分。胡牌后翻一张，它的下一张也是鸡；翻到九条，幺鸡变金鸡，翻倍。"), ("冲锋鸡", "全场第一张打出去的幺鸡多算一份；被人碰走就成了责任鸡，打的人多赔一份。"), ("豆", "明杠点杠的人付 3 分，补杠和暗杠三家各付 3 分。没听牌的人，鸡和豆都不算。"), ("查叫", "流局时没听牌的赔给听牌的。")],
+        .wuxi: [("花", "花牌每张 1 花。东南西北中发白：碰 1 花，手里自己凑成三张 2 花，明杠 3 花，暗杠 4 花。万条筒：明杠 1 花，暗杠 2 花。"), ("起胡", "自摸至少 2 花，胡别人打的牌至少 3 花。"), ("算分", "花数 × 2 的番数次方，30 封顶，叫满贯。点炮的一个人付，自摸三家都付。"), ("番", "自摸、混一色、碰碰胡、大吊车、杠开各 1 番。"), ("满贯", "清一色、七对、混一色碰碰胡直接满贯；字一色、清一色碰碰胡、清一色七对算两个满贯。这些不用数花。"), ("坐庄", "谁胡谁坐庄，流局不换；一炮多响由庄家的下家坐。"), ("本版", "无锡各处打法不一，这里取常见的一套，没有流局双算和包三摊。")],
     ]
     private func lines(_ r: RuleSet) -> [(String, String)] {
         var o: [(String, String)] = [("用牌", "\(r.tileSet.tileCount) 张，每人起手 \(r.handSize) 张，庄家多摸一张先打。")]
@@ -201,7 +213,11 @@ struct RulesPanel: View {
         if r.wildcard != .none { o.append(("癞子", "红中是癞子，能当任何一张牌用。")) }
         if r.flowersAsBonus { o.append(("花牌", "摸到花牌亮出来，再从牌墙尾补一张。")) }
         o += Self.local[r.variant] ?? []
-        if r.scoring != .changsha, r.supportsHorses { o.append(("抓马", (r.scoring == .hongzhong ? "胡了以后抓牌，1、5、9 和红中算中马。" : "胡了以后抓牌，从庄家数起数到赢家算中马。") + "每中一马多收一份，张数开桌前自己定。")) }
+        if r.scoring != .changsha, r.supportsHorses { o.append(("抓马", (r.scoring == .hongzhong ? "胡了以后抓牌，1、5、9 和红中算中马。分 4-6、6-8、8-10 三档：胡的牌里有红中抓少的，没红中抓多的。" : "胡了以后抓牌，从庄家数起数到赢家算中马。") + "得分 = 底 1 + 中马数。爆炸马只翻一张，数字几就中几马。"))
+        if r.canBonusStreak { o.append(("连庄", "可以选加码：加分是每连一庄，和庄家的输赢多 1 分；加马是庄家每连一庄多抓 2 张马。")) }
+        if [.hongzhong, .guangdongTuidao, .cantonese].contains(r.scoring) { o.append(("亮牌", "一局打完，四家一起倒牌。")) }
+        if r.quietWins { o.append(("亮牌", "胡了只亮胡的那一张，手牌扣到局末。暗杠翻开一张，让大家知道杠的是什么。")) }
+        o.append(("记分", "从 0 记起，赢了是正，输了是负。")) }
         return o
     }
 }

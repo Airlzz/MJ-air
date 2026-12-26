@@ -137,9 +137,7 @@ public enum Scorer {
             var p = base << cappedFan
             if ctx.selfDraw && !ctx.rules.selfDrawBonusFan { p += base } // 自摸加底
             return p
-        case .hongzhong:
-            return (base * 2) << cappedFan
-        case .guangdongTuidao, .cantonese:
+        case .hongzhong, .guangdongTuidao, .cantonese:
             return base << cappedFan
         case .guobiao:
             return cappedFan * base
@@ -263,7 +261,7 @@ public enum Scorer {
             items.append(FanItem("碰碰胡", 1))
         }
         if flush(ctx) == .pure { items.append(FanItem("清一色", 1)) }
-        if ctx.jokers == 0 { items.append(FanItem("无红中", 1)) }
+        if ctx.jokers == 0, ctx.rules.horseCount == 0 || ctx.rules.horseAllHit { items.append(FanItem("无红中", 1)) }      // 按档抓马时，没红中的好处是多抓两张
         if ctx.kongReplacement { items.append(FanItem("杠上开花", 1)) }
         if ctx.robKong { items.append(FanItem("抢杠胡", 0)) }
         if items.isEmpty || items.allSatisfy({ $0.fan == 0 }) { items.insert(FanItem("平胡", 0), at: 0) }

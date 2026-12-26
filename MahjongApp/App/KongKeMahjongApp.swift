@@ -70,7 +70,6 @@ struct RootView: View {
                         lastDrag = .zero
                         scene.dropFree()
                         if let c = controller, case .dice = c.phase { c.flickDice([Float(v.predictedEndTranslation.width / 260), Float(-v.predictedEndTranslation.height / 260)]); return }
-                        if controller == nil, panel == nil, !splash, !gate, abs(v.translation.width) > 40 { turn(v.translation.width < 0 ? 1 : -1) }
                     }
             )
             .simultaneousGesture(
@@ -84,6 +83,8 @@ struct RootView: View {
             )
             .accessibilityHidden(panel != nil || splash)
 
+            // 暖灯和压暗：从“点一下”那屏一直亮到大厅，中间不断
+            if ready, controller == nil, !walking, env["MJ_NOUI"] == nil { HomeShade().transition(.opacity) }
             if let c = controller, env["MJ_CLEAN"] == nil {          // MJ_CLEAN：拍人物时牌局界面也不要
                 FitScale { HUDView(controller: c, onExit: { leaveTable() }, onSettings: { panel = .settings }, onAgain: again) }
                     .transition(.opacity)
@@ -93,9 +94,8 @@ struct RootView: View {
             } else if ready, gate, !splash {
                 StartGate(onTap: begin).transition(.opacity)
             } else if ready, !gate, env["MJ_NOUI"] == nil {          // MJ_NOUI：拍宣传图时不要界面
-                HomeShade().transition(.opacity)
                 FitScale {
-                    HomeOverlay(seat: friend, variant: $variant, onTurn: turn,
+                    HomeOverlay(seat: friend, variant: $variant, headAt: { s in scene.headOnScreen(s) }, onTurn: { d in if panel == nil { speak(d) } },
                                 onStart: { sit(RuleOptions.apply(to: .preset(variant))) }, onOpen: { $0 == .wardrobe ? dress(0) : open($0) }, onTune: { tuning = variant; open(.play) })
                 }
                     // 开面板时主页留着，只是淡掉；拆了重建会空几帧，看着像闪了一下
@@ -219,7 +219,7 @@ struct RootView: View {
         let room = link.room
         for s in 1..<4 {
             let f = Friend.at(s)
-            if let room, room.playing, s < room.seats.count, !room.seats[s].isBot { r[s] = (room.seats[s].name, "你的好友，今天是你的敌人。") }
+            if let room, room.playing, s < room.seats.count, !room.seats[s].isBot { r[s] = (room.seats[s].name, "你的好友。上了桌，可不讲情面。") }
             else if let room, room.playing, s < room.seats.count { r[s] = (room.seats[s].name, "电脑。不会手下留情。") }
             else { r[s] = (f.name, "“\(f.line)”") }
         }
@@ -237,6 +237,8 @@ struct RootView: View {
     }
     /// 去换装：s 是给谁换。
     private func dress(_ s: Int) { dressing = s; open(.wardrobe) }
+    /// 大厅里轮到下一位开口：他朝你看一眼，点个头。
+    private func speak(_ d: Int) { friend = (friend - 1 + d + 3) % 3 + 1; scene.showCover(friend) }
     /// 换一位牌友当封面。
     private func turn(_ d: Int) {
         friend = (friend - 1 + d + 3) % 3 + 1

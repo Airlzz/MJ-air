@@ -77,6 +77,7 @@ public enum ScoringSystem: String, Codable, Sendable, Hashable {
     case dongbei          // 东北（哈尔滨）麻将
     case fuzhou           // 福州麻将
     case guiyang          // 贵阳捉鸡
+    case wuxi             // 无锡麻将
 }
 
 public enum VariantID: String, Codable, Sendable, CaseIterable, Hashable, Identifiable {
@@ -96,6 +97,7 @@ public enum VariantID: String, Codable, Sendable, CaseIterable, Hashable, Identi
     case dongbei
     case fuzhou
     case guiyang
+    case wuxi
 
     public var id: String { rawValue }
 }
@@ -154,13 +156,15 @@ public struct RuleSet: Codable, Sendable, Hashable {
     // 计分参数
     public var minFan: Int = 0                   // 起胡番
     public var fanCap: Int = 0                   // 封顶番，0 = 不封顶
-    public var baseScore: Int = 1                // 底分
+    public var baseScore: Int = 1                // 一份是几分。固定 1，不给人改
     public var selfDrawBonusFan: Bool = true     // 自摸加番（否则加底）
     public var horseCount: Int = 0               // 抓马张数，0 = 不抓
-    public var horseAllHit: Bool = false         // 一码全中：只抓一张，抓到几点就算中几马
+    public var horseAllHit: Bool = false         // 爆炸马：只抓一张，抓到几点就算中几马
+    /// 连庄加码：nil / 0 不加，1 加分，2 加马。可选，老客户端发来的规则里没有。
+    public var streakBonus: Int?
     public var deadWallSize: Int = 0             // 留牌（不可摸）
 
-    public var startingScore: Int = 1000
+    public var startingScore: Int = 0            // 从 0 记起，赢了是正、输了是负
 
     // 场次设置。可选，老版本的客户端发来的规则里没有也能读。
     public var rounds: Int?
@@ -199,7 +203,30 @@ public struct RuleSet: Codable, Sendable, Hashable {
 
     /// 抓马设置的文字说明。
     public var horseText: String {
-        horseAllHit ? "一码全中" : horseCount > 0 ? "抓 \(horseCount) 马" : "不抓马"
+        horseAllHit ? "爆炸马" : horseCount == 0 ? "不抓" : scoring == .hongzhong ? "\(horseCount)-\(horseCount + 2) 马" : "\(horseCount) 马"
+    }
+    /// 这一把抓几张马。红中麻将：有红中抓少的那档，没红中多抓两张；庄家连庄加马，每连一庄多两张。
+    public func horsesToDraw(hasWild: Bool, dealerStreak: Int) -> Int {
+        if horseAllHit { return 1 }
+        guard horseCount > 0 else { return 0 }
+        return horseCount + (scoring == .hongzhong && !hasWild ? 2 : 0) + (streakMode == 2 ? min(10, dealerStreak * 2) : 0)
+    }
+    /// 连庄加码只有红中和广东麻将有。
+    public var canBonusStreak: Bool { supportsHorses && scoring != .changsha }
+    public var streakMode: Int { canBonusStreak ? streakBonus ?? 0 : 0 }
+
+    /// 血战：胡了只亮胡的那一张，手牌扣到局末，别人还在打。
+    public var quietWins: Bool { bloodBattle }
+    /// 暗杠翻开最上面一张，让人知道杠的是什么。
+    public var showsConcealedKong: Bool { scoring == .sichuan }
+    /// 局末把牌亮出来给大家看的座位（胡的人自己总是亮的）。
+    public func seatsToShow(draw: Bool, tenpai: Set<Int>) -> Set<Int> {
+        switch scoring {
+        case .hongzhong, .guangdongTuidao, .cantonese: return [0, 1, 2, 3]          // 一起倒牌
+        case .sichuan, .guiyang: return draw ? [0, 1, 2, 3] : []                    // 流局要验牌
+        case .riichi: return draw ? tenpai : []
+        default: return []
+        }
     }
 
     /// 某一局实际的癞子（翻鬼时由开局翻牌决定）。
@@ -231,6 +258,7 @@ public extension RuleSet {
         case .dongbei: return .dongbei
         case .fuzhou: return .fuzhou
         case .guiyang: return .guiyang
+        case .wuxi: return .wuxi
         }
     }
 
@@ -249,7 +277,6 @@ public extension RuleSet {
         r.fanCap = 4
         r.selfDrawBonusFan = false   // 自摸加底
         r.multipleWinners = true
-        r.baseScore = 10
         return r
     }
 
@@ -265,7 +292,6 @@ public extension RuleSet {
         r.allowRobKong = true
         r.sevenPairs = true
         r.horseCount = 4
-        r.baseScore = 5
         return r
     }
 
@@ -278,7 +304,6 @@ public extension RuleSet {
         r.thirteenOrphans = true
         r.horseCount = 4
         r.multipleWinners = false
-        r.baseScore = 5
         return r
     }
 
@@ -291,7 +316,6 @@ public extension RuleSet {
         r.thirteenOrphans = false // 没有万子，十三幺不成立
         r.horseCount = 4
         r.multipleWinners = false
-        r.baseScore = 5
         return r
     }
 
@@ -308,8 +332,6 @@ public extension RuleSet {
         r.minFan = 0
         r.fanCap = 13
         r.multipleWinners = false
-        r.baseScore = 1
-        r.startingScore = 5000
         return r
     }
 
@@ -326,8 +348,6 @@ public extension RuleSet {
         r.guobiaoSpecials = true
         r.minFan = 8
         r.multipleWinners = false
-        r.baseScore = 1
-        r.startingScore = 0
         return r
     }
 
@@ -342,8 +362,6 @@ public extension RuleSet {
         r.sevenPairs = false
         r.thirteenOrphans = false
         r.multipleWinners = false
-        r.baseScore = 10
-        r.startingScore = 3000
         return r
     }
 

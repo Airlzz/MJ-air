@@ -23,16 +23,19 @@ public extension RuleSet {
     var minFanChoices: [Int] { scoring == .guobiao ? [1, 6, 8] : [0, 1, 3, 5] }
     var canToggleDiscardWin: Bool { [.hongzhong, .guangdongTuidao].contains(scoring) }
     var canToggleMultiple: Bool { [.sichuan, .hongzhong, .guangdongTuidao, .cantonese, .taiwan].contains(scoring) }
-    var canToggleSevenPairs: Bool { [.sichuan, .hongzhong, .guangdongTuidao].contains(scoring) }
+    var canToggleSevenPairs: Bool { [.sichuan, .hongzhong, .guangdongTuidao, .dongbei, .wuxi].contains(scoring) }
     var canToggleRobKong: Bool { [.hongzhong, .guangdongTuidao].contains(scoring) }
     var canToggleExchange: Bool { scoring == .sichuan }
-    var startChoices: [Int] { let b = RuleSet.preset(variant).startingScore; return b == 0 ? [0, 500, 1000] : [b, b * 2, b * 5] }
+    var horseChoices: [Int] { scoring == .hongzhong ? [0, 4, 6, 8] : scoring == .changsha ? [0, 2, 4, 6] : [0, 2, 4, 6, 8] }
 
     /// 只收允许改的参数，别的一律用预设：改过的客户端也开不出歪规则。
     static func sanitized(_ r: RuleSet) -> RuleSet {
         var x = RuleSet.preset(r.variant)
-        x.baseScore = min(max(1, r.baseScore), x.baseScore * 10)
-        if x.supportsHorses { x.horseCount = min(max(0, r.horseCount), 8); x.horseAllHit = r.horseAllHit && x.scoring != .changsha }
+        if x.supportsHorses {
+            x.horseAllHit = r.horseAllHit && x.scoring != .changsha
+            x.horseCount = x.horseAllHit ? 1 : x.horseChoices.contains(r.horseCount) ? r.horseCount : x.horseCount
+        }
+        if x.canBonusStreak, let b = r.streakBonus, (0...2).contains(b) { x.streakBonus = b == 2 && (x.horseAllHit || x.horseCount == 0) ? 1 : b }      // 没有按张抓的马可加，就加分
         if x.canCapFan, x.capChoices.contains(r.fanCap) { x.fanCap = r.fanCap }
         if x.canSetMinFan, x.minFanChoices.contains(r.minFan) { x.minFan = r.minFan }
         if x.canToggleDiscardWin { x.allowDiscardWin = r.allowDiscardWin }
@@ -40,7 +43,6 @@ public extension RuleSet {
         if x.canToggleSevenPairs { x.sevenPairs = r.sevenPairs }
         if x.canToggleRobKong { x.allowRobKong = r.allowRobKong }
         if x.canToggleExchange { x.exchangeThree = r.exchangeThree }
-        if x.startChoices.contains(r.startingScore) { x.startingScore = r.startingScore }
         if let n = r.rounds { x.rounds = min(99, max(0, n)) }
         if let t = r.turnSeconds { x.turnSeconds = min(120, max(10, t)) }
         return x
@@ -48,9 +50,9 @@ public extension RuleSet {
 
     /// 参数清单：开局前确认、结算表表头都用它。
     var parameters: [(String, String)] {
-        var o: [(String, String)] = [("局数", totalRounds == 0 ? "不限" : "\(totalRounds) 局"), ("起始分", "\(startingScore)")]
-        if scoring != .riichi { o.append(("底分", "\(baseScore)")) }
-        if supportsHorses { o.append((scoring == .changsha ? "扎鸟" : "抓马", horseAllHit ? "一码全中" : horseCount == 0 ? "不抓" : "\(horseCount) 张")) }
+        var o: [(String, String)] = [("局数", totalRounds == 0 ? "不限" : "\(totalRounds) 局")]
+        if supportsHorses { o.append((scoring == .changsha ? "扎鸟" : "抓马", horseText)) }
+        if canBonusStreak { o.append(("连庄加码", ["不加", "加分", "加马"][streakMode])) }
         if fanCap > 0, canCapFan { o.append(("封顶", "\(fanCap) 番")) }
         if canSetMinFan { o.append(("起胡", minFan == 0 ? "不限" : "\(minFan) 番")) }
         o.append(("胡法", allowDiscardWin ? "自摸、点炮" : "只能自摸"))

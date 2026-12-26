@@ -210,6 +210,7 @@ final class LocalSimulationTests: XCTestCase {
     func testDongbei() throws { try sim(.dongbei) }
     func testFuzhou() throws { try sim(.fuzhou) }
     func testGuiyang() throws { try sim(.guiyang) }
+    func testWuxi() throws { try sim(.wuxi) }
 }
 
 final class GuobiaoTests: XCTestCase {
@@ -307,7 +308,7 @@ final class ShuffleTests: XCTestCase {
                 }
             }
             let w = try XCTUnwrap(wins.first)
-            XCTAssertLessThanOrEqual(w.horses.count, count)
+            XCTAssertLessThanOrEqual(w.horses.count, count + (count > 1 ? 2 : 0))
             if all { XCTAssertEqual(w.horses.count, 1); XCTAssertGreaterThan(w.horsePoints, 0) }
             XCTAssertEqual(w.deltas[w.seat], w.evaluation.pointsPerPayer * (1 + w.horsePoints) * 3)
             XCTAssertEqual(w.deltas.reduce(0, +), 0)

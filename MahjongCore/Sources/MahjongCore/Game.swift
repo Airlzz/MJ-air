@@ -94,6 +94,8 @@ public struct ClaimWindowInfo: Sendable {
     public let isRobKong: Bool
     public let options: [Int: [ClaimOption]]
     public var waiting: Set<Int>
+    /// 想吃、但得先等碰杠胡的人表态：他们都不要，才轮到问吃。
+    var chiLater: [Int: [ClaimOption]] = [:]
     var responses: [Int: ClaimOption] = [:]
 }
 
@@ -673,8 +675,18 @@ public final class MahjongGame: @unchecked Sendable {
         if options.isEmpty {
             events += draw(seat: next(after: seat), fromBack: false)
         } else {
-            pending = .claim(ClaimWindowInfo(tile: tile, from: seat, isRobKong: false, options: options,
-                                             waiting: Set(options.keys)))
+            // 碰、杠、胡都比吃大：别人还能碰的时候先不问吃，免得点了吃又被人碰走
+            func isChi(_ o: ClaimOption) -> Bool { if case .chi = o { return true }; return false }
+            let strong = Set(options.filter { !$0.value.allSatisfy(isChi) }.keys)
+            var later: [Int: [ClaimOption]] = [:]
+            for (s, o) in options where !strong.subtracting([s]).isEmpty && o.contains(where: isChi) {
+                later[s] = o.filter(isChi)
+                let rest = o.filter { !isChi($0) }
+                options[s] = rest.isEmpty ? nil : rest
+            }
+            var w = ClaimWindowInfo(tile: tile, from: seat, isRobKong: false, options: options, waiting: Set(options.keys))
+            w.chiLater = later
+            pending = .claim(w)
             pendingDiscardAfterKong = afterKong
         }
         return events
@@ -793,6 +805,11 @@ public final class MahjongGame: @unchecked Sendable {
             return events
         }
 
+        // 碰杠胡都不要，轮到问吃
+        if !window.chiLater.isEmpty {
+            pending = .claim(ClaimWindowInfo(tile: window.tile, from: window.from, isRobKong: false, options: window.chiLater, waiting: Set(window.chiLater.keys)))
+            return events
+        }
         // 都不要
         events += draw(seat: next(after: window.from), fromBack: false)
         return events
@@ -890,7 +907,7 @@ public final class MahjongGame: @unchecked Sendable {
         var d = [0, 0, 0, 0]
         let others = activeSeats.filter { $0 != seat }
         switch rules.scoring {
-        case .cantonese, .guobiao, .taiwan, .riichi, .shanghai, .wuhan, .changsha, .hangzhou, .fuzhou, .guiyang:
+        case .cantonese, .guobiao, .taiwan, .riichi, .shanghai, .wuhan, .changsha, .hangzhou, .fuzhou, .guiyang, .wuxi:
             return []            // 不当场收杠钱（算进番里，或者像贵阳那样局末一起算）
         case .dongbei:
             for o in others { d[o] -= (kind == .concealed ? 2 : 1) * base; d[seat] += (kind == .concealed ? 2 : 1) * base }
@@ -949,10 +966,13 @@ public final class MahjongGame: @unchecked Sendable {
         var events: [GameEvent] = []
 
         var multiplier = 1
-        if rules.horseCount > 0 || rules.horseAllHit, rules.supportsHorses, rules.scoring != .changsha {
-            let horses = wall.revealForHorses(rules.horseAllHit ? 1 : rules.horseCount)
+        let hasWild = concealed.contains { $0.kind == wildKind }, streak = seat == dealer ? dealerStreak : 0
+        let draws = rules.supportsHorses && rules.scoring != .changsha ? rules.horsesToDraw(hasWild: hasWild, dealerStreak: streak) : 0
+        if draws > 0 {
+            let horses = wall.revealForHorses(draws)
+            if rules.streakMode == 2, streak > 0 { notes.append("连庄 \(streak)，多抓 \(min(10, streak * 2)) 马") }
             let hits = rules.horseAllHit ? horses : horseHits(horses, winner: seat)
-            // 一码全中：几点就算几马，字牌和红中算 10
+            // 爆炸马：几点就算几马，字牌和红中算 10
             let points = rules.horseAllHit ? horses.reduce(0) { $0 + ($1.kind.isNumbered ? $1.kind.rank : 10) } : hits.count
             record.horses = horses
             record.horseHits = hits
@@ -961,6 +981,9 @@ public final class MahjongGame: @unchecked Sendable {
         }
 
         let pts = evaluation.pointsPerPayer * multiplier
+        /// 连庄加分：和庄家之间的输赢，每连一庄多一分（跟着马一起翻）。
+        func share(_ p: Int) -> Int { pts + (rules.streakMode == 1 && (seat == dealer || p == dealer) ? dealerStreak * multiplier : 0) }
+        if rules.streakMode == 1, dealerStreak > 0 { notes.append("连庄 \(dealerStreak)，庄家输赢加 \(dealerStreak) 分") }
         var d = [0, 0, 0, 0]
         let payers = (0..<4).filter { $0 != seat && !(rules.bloodBattle && players[$0].hasWon) }
         if rules.scoring == .changsha, rules.horseCount > 0 {
@@ -978,19 +1001,18 @@ public final class MahjongGame: @unchecked Sendable {
                 d[seat] += pay
             }
         } else if let f = from {
-            let discardMul: Int
+            let pay: Int
             switch rules.scoring {
-            case .cantonese: discardMul = 2
-            case .guobiao, .taiwan: discardMul = 1
-            case .hongzhong, .guangdongTuidao: discardMul = robKong ? payers.count : 1
-            default: discardMul = 1
+            case .cantonese: pay = share(f) * 2
+            case .hongzhong, .guangdongTuidao: pay = robKong ? payers.reduce(0) { $0 + share($1) } : share(f)          // 抢杠一家包
+            default: pay = pts
             }
-            d[f] -= pts * discardMul
-            d[seat] += pts * discardMul
+            d[f] -= pay
+            d[seat] += pay
         } else {
             for p in payers {
-                d[p] -= pts
-                d[seat] += pts
+                d[p] -= share(p)
+                d[seat] += share(p)
             }
         }
         record.deltas = d
@@ -1034,12 +1056,14 @@ public final class MahjongGame: @unchecked Sendable {
             nextDealer = stays ? dealer : (dealer + 1) % 4
         case .shanghai, .dongbei, .fuzhou:                     // 庄家胡或流局连庄，否则下家坐庄
             if !handWins.isEmpty, !handWins.contains(where: { $0.seat == dealer }) { nextDealer = (dealer + 1) % 4 }
+        case .wuxi:                                            // 谁胡谁坐庄；一炮多响由庄家的下家坐
+            if handWins.count > 1 { nextDealer = (dealer + 1) % 4 } else if let w = handWins.first { nextDealer = w.seat }
         case .wuhan, .changsha, .hangzhou, .guiyang:           // 谁胡谁坐庄；一炮多响放炮的坐庄
             if handWins.count > 1, let f = handWins[0].fromSeat { nextDealer = f } else if let w = handWins.first { nextDealer = w.seat }
         }
         if rules.scoring == .riichi { dealerStreak = (nextDealer == dealer || handWins.isEmpty) ? dealerStreak + 1 : 0 }
         else { dealerStreak = nextDealer == dealer ? dealerStreak + 1 : 0 }
-        if nextDealer != dealer && ![.sichuan, .hongzhong, .wuhan, .changsha, .hangzhou, .guiyang].contains(rules.scoring) {
+        if nextDealer != dealer && ![.sichuan, .hongzhong, .wuhan, .changsha, .hangzhou, .guiyang, .wuxi].contains(rules.scoring) {
             dealerPasses += 1
             if dealerPasses % 4 == 0 { roundWind = roundWind.successor }
         }

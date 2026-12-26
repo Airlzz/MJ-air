@@ -61,7 +61,8 @@ final class FakeClient {
         case .drew(let s, let t, _): if s == 0 { hand.append(t) } else { secret([t], "摸牌泄露") }
         case .flowerRevealed(let s, let t), .discarded(let s, let t), .loneKong(let s, let t): if s == 0 { hand.removeAll { $0.id == t.id } }; if t.kind.isHidden { leaks.append("该亮的没亮") }
         case .claimed(let s, _, let m, _), .kongDeclared(let s, let m):
-            if s == 0 { hand.removeAll { t in m.tiles.contains { $0.id == t.id } } } else if m.isConcealed { secret(m.tiles, "暗杠泄露") }
+            if s == 0 { hand.removeAll { t in m.tiles.contains { $0.id == t.id } } } else if m.isConcealed { if room?.rules.showsConcealedKong == true { if m.tiles.filter({ !$0.kind.isHidden }).count != 1 { leaks.append("暗杠该亮一张") } } else { secret(m.tiles, "暗杠泄露") } }
+        case .won(let r) where r.seat != 0 && room?.rules.quietWins == true: secret(r.concealed.filter { $0.id != r.tile.id }, "血战胡牌泄露")
         case .exchanged(let off, let g):
             for (s, t) in g where s != 0 && (s + off) % 4 != 0 { secret(t, "换牌泄露") }
             hand.removeAll { t in g[0]!.contains { $0.id == t.id } }
@@ -69,7 +70,7 @@ final class FakeClient {
         case .treasureSet(let s, let k): if s != 0 && !k.isHidden { leaks.append("宝牌泄露") }
         case .handEnded(let r):
             hands += 1
-            if !r.isExhaustiveDraw { let ok = Set(r.wins.map(\.seat) + [0]); for (s, h) in r.finalHands.enumerated() where !ok.contains(s) { secret(h, "局末泄露") } }
+            if !r.isExhaustiveDraw { let ok = Set(r.wins.map(\.seat) + [0]).union(room?.rules.seatsToShow(draw: false, tenpai: []) ?? []); for (s, h) in r.finalHands.enumerated() where !ok.contains(s) { secret(h, "局末泄露") } }
             if !noNext { send(.nextHand) }
         default: break
         }
@@ -112,7 +113,7 @@ final class RoomTests: XCTestCase {
         XCTAssertGreaterThan(b.asked, asked, "重连后轮不到他"); XCTAssertEqual(b.leaks, []); XCTAssertEqual(b.errors, [])
         a.send(.leave); await wait(5) { b.over != nil && b.room?.playing == false }
         XCTAssertEqual(b.why, "甲 离开了，牌局结束"); XCTAssertTrue(b.room!.iAmHost); XCTAssertFalse(b.room!.playing)
-        XCTAssertEqual(b.over!.totals.reduce(0, +), 4000); XCTAssertGreaterThan(b.over!.hands.count, 0)
+        XCTAssertEqual(b.over!.totals.reduce(0, +), 0); XCTAssertGreaterThan(b.over!.hands.count, 0)
         b.send(.start); let n = b.starts; await wait(10) { b.starts > n }; XCTAssertGreaterThan(b.starts, n, "散场后同一间房开不了下一场")
         b.send(.leave); await wait(2) { hub.rooms.isEmpty }; XCTAssertTrue(hub.rooms.isEmpty, "人走光了房间没关")
     }
@@ -156,7 +157,7 @@ final class RoomTests: XCTestCase {
         b.agree = nil; a.agree = true
         let n = a.starts, at = a.scores.reduce(0, +)
         b.send(.propose(.redeal)); await wait(5) { a.voids == 1 && a.starts > n }
-        XCTAssertEqual(a.results.last, true); XCTAssertEqual(a.voids, 1); XCTAssertEqual(b.voids, 1); XCTAssertEqual(at, 4000)
+        XCTAssertEqual(a.results.last, true); XCTAssertEqual(a.voids, 1); XCTAssertEqual(b.voids, 1); XCTAssertEqual(at, 0)
         let h = a.hands; await wait(30) { a.hands > h }; XCTAssertGreaterThan(a.hands, h, "重洗以后卡住了"); XCTAssertEqual(a.leaks + b.leaks, []); XCTAssertEqual(a.errors + b.errors, [])
         a.send(.chat("  快点\n啊 ")); await wait(1) { !b.chats.isEmpty }; XCTAssertEqual(b.chats, ["快点啊"])
     }
@@ -169,7 +170,7 @@ final class RoomTests: XCTestCase {
         await wait(30) { a.over != nil }
         XCTAssertEqual(a.over?.hands.count, 3); XCTAssertEqual(a.why, "3 局打完了"); XCTAssertEqual(a.over!.totals, a.scores); XCTAssertEqual(b.over!.totals, b.scores)
         XCTAssertEqual(a.over!.tallies.map(\.wins).reduce(0, +), a.over!.hands.flatMap(\.wins).count)
-        for s in 0..<4 { let t = a.over!.tallies[s]; XCTAssertEqual(t.byWin + t.byKong + t.byOther, a.over!.totals[s] - 1000) }
+        for s in 0..<4 { let t = a.over!.tallies[s]; XCTAssertEqual(t.byWin + t.byKong + t.byOther, a.over!.totals[s]) }
     }
     func testSilentPlayerGetsAuto() async {
         var p = Pace.instant; p.turn = 0.2; p.claim = 0.1; p.seen = 0.1; p.opening = 0.1
@@ -188,6 +189,6 @@ final class RoomTests: XCTestCase {
         x.send(.join(code: cs[0].room!.code)); await wait(1) { x.errors.count == 2 }; XCTAssertEqual(x.errors.last, "这桌已经开打了")
         XCTAssertNil(hub.hello(name: "旧", voice: "", token: nil, version: 0) { _ in })
         var cheat = RuleSet.preset(.sichuanBloodBattle); cheat.baseScore = 999_999; cheat.minFan = -5; cheat.handSize = 3
-        let c = Hub.clean(cheat); XCTAssertEqual(c.handSize, 13); XCTAssertLessThanOrEqual(c.baseScore, 100)
+        let c = Hub.clean(cheat); XCTAssertEqual(c.handSize, 13); XCTAssertEqual(c.baseScore, 1)
     }
 }

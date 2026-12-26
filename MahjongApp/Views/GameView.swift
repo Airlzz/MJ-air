@@ -24,10 +24,10 @@ struct HUDView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     .padding(.top, 8)
 
-                TimelineView(.animation(minimumInterval: 1.0 / 60, paused: controller.scene.cameraMode.isFirstPerson)) { _ in        // 镜头在动，名牌一帧不落地跟着；第一人称时名牌不动，停掉省电
+                TimelineView(.animation(minimumInterval: 1.0 / 60, paused: controller.viewing.isFirstPerson)) { _ in        // 镜头在动，名牌一帧不落地跟着；第一人称时名牌不动，停掉省电
                     ZStack {
                         ForEach(0..<4, id: \.self) { s in
-                            if !(controller.scene.cameraMode == .free && s != 0 && controller.scene.badgeAnchor(s, aspect: 2) == nil) { badge(seat: s).position(badgePosition(s, geo.size)) }
+                            if !(controller.viewing == .free && s != 0 && controller.scene.badgeAnchor(s, aspect: 2) == nil) { badge(seat: s).position(badgePosition(s, geo.size)) }
                         }
                     }
                 }
@@ -76,8 +76,8 @@ struct HUDView: View {
                         .padding(.horizontal, 16).padding(.vertical, 8)
                         .background(Capsule().fill(.black.opacity(0.55)))
                         // 自由视角里名牌会浮在上面，提示放到下边
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: controller.scene.cameraMode == .free ? .bottom : .top)
-                        .padding(controller.scene.cameraMode == .free ? .bottom : .top, controller.scene.cameraMode == .free ? 30 : 62)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: controller.viewing == .free ? .bottom : .top)
+                        .padding(controller.viewing == .free ? .bottom : .top, controller.viewing == .free ? 30 : 62)
                 }
                 if let dice = controller.diceText {
                     Text("骰子 \(dice)")
@@ -106,8 +106,8 @@ struct HUDView: View {
 
                 waitsView
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .padding(.leading, 36)
-                    .padding(.top, 280)      // 自己名牌下方、手牌上方，不挡牌友
+                    .padding(.leading, 76)
+                    .padding(.top, geo.size.height * 0.60)      // 自己名牌右边那块空桌面
 
                 if let h = controller.horseShow { horseView(h).transition(.scale.combined(with: .opacity)) }
 
@@ -142,7 +142,7 @@ struct HUDView: View {
 
     private func bubblePosition(_ seat: Int, _ size: CGSize) -> CGPoint {
         let p = badgePosition(seat, size)
-        return CGPoint(x: p.x + (p.x > size.width * 0.6 ? -78 : 78), y: p.y)
+        return CGPoint(x: p.x + (p.x > size.width * 0.6 ? -58 : 58), y: p.y)
     }
     private func speechPosition(_ seat: Int, _ size: CGSize) -> CGPoint {
         let p = badgePosition(seat, size)
@@ -202,9 +202,10 @@ struct HUDView: View {
             }
             Spacer(minLength: 0)
             HStack(spacing: 2) {
+                // 点一下在俯视和座位之间来回切；按住出来全部视角
                 Menu {
                     ForEach(CameraMode.menuOrder) { m in Button(m.title) { controller.setCamera(m) } }
-                } label: { tool("视角", "video.fill") }
+                } label: { controller.viewing == .overhead ? tool("回座位", "chair.fill", on: true) : tool("俯视", "arrow.down.to.line") } primaryAction: { controller.flipCamera() }
                 Button { controller.setAutoPlay(!controller.autoPlay) } label: { tool(controller.autoPlay ? "托管中" : "托管", controller.autoPlay ? "bolt.fill" : "bolt", on: controller.autoPlay) }
                 Button { picking.toggle(); controller.chatOpen = false } label: { tool("表情", "face.smiling.inverse", on: picking) }
                 Button { controller.chatOpen.toggle(); picking = false } label: {
@@ -213,6 +214,7 @@ struct HUDView: View {
                 }
                 Button { controller.drink() } label: { tool("喝水", "cup.and.saucer.fill", on: controller.sipping) }.disabled(controller.sipping)
                 Menu {
+                    Menu("换视角", systemImage: "video") { ForEach(CameraMode.menuOrder) { m in Button(m.title) { controller.setCamera(m) } } }
                     Button("提议重新洗牌", systemImage: "arrow.triangle.2.circlepath") { controller.propose(.redeal) }
                     Button("手牌大小和位置", systemImage: "arrow.left.and.right.square") { sizing = true; picking = false }
                     Button("设置", systemImage: "gearshape") { onSettings() }
@@ -245,21 +247,22 @@ struct HUDView: View {
             guard s != 0, let a = controller.scene.badgeAnchor(s, aspect: aspect) else { return nil }
             return CGPoint(x: min(size.width - 70, max(70, CGFloat(a.x) * size.width)), y: min(size.height - 40, max(80, CGFloat(a.y) * size.height)))
         }
-        if seat != 0, raw(seat) != nil {
-            var placed: [CGPoint] = controller.scene.cameraMode == .free ? [CGPoint(x: 86, y: size.height * 0.625)] : []
+        if seat != 0, controller.viewing != .overhead, raw(seat) != nil {
+            var placed: [CGPoint] = controller.viewing == .free ? [CGPoint(x: 36, y: size.height * 0.64)] : []
             let far = (1...3).compactMap { s in controller.scene.badgeAnchor(s, aspect: aspect).map { (s, $0.y) } }.sorted { $0.1 < $1.1 }      // 屏幕上越高的人越远
             for (s, _) in far {
                 guard var p = raw(s) else { continue }
-                for _ in 0..<3 { for q in placed where abs(q.x - p.x) < 128 && abs(q.y - p.y) < 52 { p.y = q.y + 52 } }
+                for _ in 0..<3 { for q in placed where abs(q.x - p.x) < 70 && abs(q.y - p.y) < 78 { p.y = q.y + 78 } }
                 if s == seat { return p }
                 placed.append(p)
             }
         }
         switch seat {
-        case 0: return CGPoint(x: 86, y: size.height * 0.625)         // 下面留给听牌提示
-        case 1: return CGPoint(x: size.width - 78, y: size.height * 0.49)          // 贴在胸口的高度，别盖住脸
-        case 2: return CGPoint(x: size.width * 0.5, y: size.height * 0.335)          // 对面那位的胸口，别挡脸
-        default: return CGPoint(x: 86, y: size.height * 0.49)
+        // 都摆在牌桌外面：左右两家贴着屏幕边，自己在左边那位下面，对家在他左肩旁边（俯视时在桌子左上角外头）
+        case 0: return CGPoint(x: 36, y: size.height * 0.64)
+        case 1: return CGPoint(x: size.width - 36, y: size.height * 0.445)
+        case 2: return controller.viewing == .overhead ? CGPoint(x: size.width * 0.20, y: size.height * 0.27) : CGPoint(x: size.width * (controller.keyTiles.isEmpty ? 0.34 : 0.415), y: 44)
+        default: return CGPoint(x: 36, y: size.height * 0.445)
         }
     }
 
@@ -275,33 +278,52 @@ struct HUDView: View {
 
     func floatPosition(_ seat: Int, _ size: CGSize) -> CGPoint {
         let p = badgePosition(seat, size)
-        return CGPoint(x: p.x + (p.x > size.width * 0.6 ? -96 : 100), y: p.y)          // 放名牌旁边：名牌上下挨着，放上面会压住别人的
+        return CGPoint(x: p.x + (p.x > size.width * 0.6 ? -62 : 62), y: p.y)          // 放名牌旁边：名牌上下挨着，放上面会压住别人的
     }
 
+    /// 名牌：窄窄一条竖着放，头像在上，名字和分数在下。横着的太宽，会压到左右两家的牌。
     func badge(seat s: Int) -> some View {
-        let wind = ["东", "南", "西", "北"][(s - controller.dealer + 4) % 4], turn = controller.turnSeat == s
-        return HStack(spacing: 8) {
-            PersonaFace(persona: controller.scene.looks[s].persona).scaleEffect(1.45, anchor: .init(x: 0.5, y: 0.30)).frame(width: 38, height: 38).background(Flat.felt).clipShape(Circle())
-                .overlay(Circle().strokeBorder(turn ? Paint.lamp : .white.opacity(0.35), lineWidth: turn ? 3 : 1))
-                .overlay(alignment: .bottomTrailing) {
-                    Text(wind).font(.system(size: 10, weight: .black)).foregroundStyle(.white).frame(width: 17, height: 17).background(Circle().fill(s == controller.dealer ? Flat.red : Color(white: 0.2))).offset(x: 4, y: 3)
+        let wind = ["东", "南", "西", "北"][(s - controller.dealer + 4) % 4], turn = controller.turnSeat == s, n = controller.scores[s]
+        return VStack(spacing: -7) {
+            PersonaFace(persona: controller.scene.looks[s].persona).scaleEffect(1.45, anchor: .init(x: 0.5, y: 0.30)).frame(width: 42, height: 42).background(Flat.felt).clipShape(Circle())
+                .overlay(Circle().strokeBorder(turn ? Paint.lamp : .white.opacity(0.55), lineWidth: turn ? 3 : 1.5))
+                .shadow(color: turn ? Paint.lamp.opacity(0.75) : .black.opacity(0.35), radius: turn ? 7 : 3)
+                .overlay(alignment: .topLeading) {
+                    Text(wind).font(.system(size: 10, weight: .black)).foregroundStyle(.white).frame(width: 17, height: 17).background(Circle().fill(s == controller.dealer ? Flat.red : Color(white: 0.2))).offset(x: -5, y: -2)
                 }
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 4) {
-                    Text(controller.names[s]).font(.system(size: 13, weight: .heavy)).lineLimit(1)
-                    if let m = controller.missingSuits[s] { tag("缺\(m.name)", Flat.red) }
-                    if controller.readySeats.contains(s) { tag(controller.readyWord, Flat.red) }
-                    if controller.wonSeats.contains(s), controller.rules.bloodBattle { tag("已胡", Color(red: 0.72, green: 0.46, blue: 0.05)) }
-                }
-                Text("\(controller.scores[s])").font(.system(size: 14, weight: .black)).monospacedDigit().foregroundStyle(Paint.lamp)
+                .overlay(alignment: .topTrailing) { marks(s).fixedSize().offset(x: 22, y: -3) }
+            VStack(spacing: -1) {
+                Text(controller.names[s]).font(.system(size: 11, weight: .bold)).lineLimit(1).minimumScaleFactor(0.7).foregroundStyle(.white.opacity(0.88))
+                Text(signed(n)).font(.system(size: 16, weight: .black)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6).contentTransition(.numericText())
+                    .foregroundStyle(n > 0 ? Paint.lamp : n < 0 ? Color(red: 0.62, green: 0.83, blue: 1) : .white)
             }
+            .padding(.horizontal, 5).frame(width: Self.plate.width, height: 35)
+            .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(.black.opacity(0.62)))
         }
-        .foregroundStyle(.white)
-        .padding(.leading, 5).padding(.trailing, 13).frame(height: 48)
-        .background(Capsule().fill(.black.opacity(0.52)))
-        .accessibilityElement(children: .ignore).accessibilityLabel("\(controller.names[s])，\(wind)家，\(controller.scores[s]) 分\(turn ? "，轮到他" : "")")
+        .frame(width: Self.plate.width, height: Self.plate.height)
+        .overlay { fresh(s) }
+        .animation(.easeOut(duration: 0.18), value: controller.latest?.tile.id)
+        .animation(.easeOut(duration: 0.3), value: n)
+        .accessibilityElement(children: .ignore).accessibilityLabel("\(controller.names[s])，\(wind)家，\(n) 分\(turn ? "，轮到他" : "")")
     }
-    private func tag(_ t: String, _ c: Color) -> some View { Text(t).font(.system(size: 10, weight: .black)).padding(.horizontal, 5).frame(height: 15).background(Capsule().fill(c)) }
+    static let plate = CGSize(width: 62, height: 70)
+    /// 缺哪门、报没报听、胡没胡：小标签挂在头像右上角。
+    private func marks(_ s: Int) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if controller.wonSeats.contains(s), controller.rules.bloodBattle { tag("已胡", Color(red: 0.72, green: 0.46, blue: 0.05)) }
+            if let m = controller.missingSuits[s] { tag("缺\(m.name)", Flat.red) }
+            if controller.readySeats.contains(s) { tag(controller.readyWord, Flat.red) }
+        }
+    }
+    /// 刚打出来的那张放大看。左右两家放头像上面，对家放旁边，都在牌桌外头。
+    @ViewBuilder private func fresh(_ s: Int) -> some View {
+        if s != 0, let l = controller.latest, l.seat == s, !l.tile.kind.isHidden {
+            let at: CGSize = s != 2 ? CGSize(width: 0, height: -64) : CGSize(width: controller.viewing == .overhead ? -56 : 56, height: 0)
+            Image(uiImage: TileFaceRenderer.uiImage(l.tile.kind)).resizable().frame(width: 36, height: 49).clipShape(RoundedRectangle(cornerRadius: 6))
+                .shadow(color: .black.opacity(0.4), radius: 3, y: 1).offset(at).transition(.scale(scale: 0.5).combined(with: .opacity)).id(l.tile.id)
+        }
+    }
+    private func tag(_ t: String, _ c: Color) -> some View { Text(t).font(.system(size: 9, weight: .black)).foregroundStyle(.white).padding(.horizontal, 4).frame(height: 14).background(Capsule().fill(c)) }
 
     // MARK: 操作按钮
 

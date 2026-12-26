@@ -161,7 +161,7 @@ public struct MahjongAI: Sendable {
 
     private func needsOpen(_ r: RuleSet) -> Bool { r.scoring == .wuhan || r.scoring == .dongbei }
     private func picky(_ r: RuleSet) -> Bool {
-        [.riichi, .wuhan, .changsha, .dongbei, .guiyang, .guobiao].contains(r.scoring) || r.minFan > 0
+        [.riichi, .wuhan, .changsha, .dongbei, .guiyang, .guobiao, .wuxi].contains(r.scoring) || r.minFan > 0
     }
 
     /// 日麻副露以后还有没有役可做。
@@ -261,6 +261,7 @@ public struct MahjongAI: Sendable {
                 if Set(all.filter(\.isNumbered).map(\.suit)).count < 3 { score -= 1500 }
                 if !all.contains(where: \.isTerminalOrHonor) { score -= 900 }
             }
+            if rules.scoring == .wuxi, t.kind.isHonor, h.counts[t.kind] >= 1 { score -= 30 }          // 无锡：字牌成刻有花，对子先留着
             // 癞子绝不随便打
             if t.kind == view.wildKind { score -= 5000 }
             // 字牌、幺九孤张先打
@@ -337,7 +338,7 @@ public struct MahjongAI: Sendable {
             if needsOpen(rules), !view.melds[view.seat].contains(where: { !$0.isConcealed }), s1 <= s0 { return .claim(.pong) }
             let valueTile = tile.kind.suit == .dragon || tile.kind == view.seatWinds[view.seat] || tile.kind == view.roundWind
             if s1 < s0 { return .claim(.pong) }
-            if s1 == s0 && (pairs >= 4 || (valueTile && rules.scoring == .cantonese)) && personality.aggression > 0.3 {
+            if s1 == s0 && (pairs >= 4 || (valueTile && rules.scoring == .cantonese) || (tile.kind.isHonor && rules.scoring == .wuxi)) && personality.aggression > 0.3 {
                 return .claim(.pong)
             }
         }

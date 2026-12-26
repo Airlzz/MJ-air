@@ -963,7 +963,7 @@ final class Lounge {
         if settled[0] { return ([0.10, stool ? 1.80 : 1.98, 1.55], [0, 0.76, -0.05], 60) }          // 跟到“我”身后，接着就是第一人称
         return ([1.75, 1.98, 1.98], [0.02, 0.70, -0.12], 56)
     }
-    /// 给敌人的正脸特写：镜头压低一点，跟着他走，人在画面右边，左边留给名字。
+    /// 给牌友的正脸特写：镜头压低一点，跟着他走，人在画面右边，左边留给名字。
     private func hero(_ s: Int) -> (eye: SIMD3<Float>, at: SIMD3<Float>, fov: Float) {
         let g = guests[s].pose, m = scene.characters[s].mouthPoint, f = BodyPose.forward(g.yaw), r = BodyPose.right(g.yaw)
         let e = m + f * 1.55 + r * 0.45 + SIMD3<Float>(0, -0.16, 0)

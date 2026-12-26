@@ -2,9 +2,9 @@ import RealityKit
 import UIKit
 import MahjongCore
 
-/// 墙上大字的颜色：主页是暖白，像打了灯的立体字；个人主页是筒子蓝。
+/// 墙上大字的颜色：大厅是金色，像打了灯的招牌；个人主页是筒子蓝。
 enum SignColor {
-    static let title = UIColor(red: 1.0, green: 0.965, blue: 0.88, alpha: 1)
+    static let title = UIColor(red: 0.95, green: 0.60, blue: 0.20, alpha: 1)
     static let me = UIColor(red: 0.125, green: 0.275, blue: 0.780, alpha: 1)
 }
 
@@ -49,6 +49,12 @@ extension TableScene {
     func showCover(_ seat: Int, animated: Bool = true) {
         cover = seat
         if animated { lounge?.greet(seat) }
+    }
+    /// 大厅里某位牌友头顶在屏幕上的位置（点），镜头转走了是 nil。
+    func headOnScreen(_ seat: Int) -> CGPoint? {
+        guard lounge != nil, seat < characters.count, let b = view?.bounds.size, b.height > 1,
+              let p = project(characters[seat].mouthPoint + [0, 0.20, 0], aspect: Float(b.width / b.height)) else { return nil }
+        return CGPoint(x: CGFloat(p.x) * b.width, y: CGFloat(p.y) * b.height)
     }
     /// 单独看某个人（个人主页、牌友介绍）；nil = 看全景。
     func focusLounge(_ seat: Int?) { lounge?.focus = seat }

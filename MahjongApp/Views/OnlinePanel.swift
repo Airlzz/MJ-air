@@ -133,7 +133,7 @@ struct OnlinePanel: View {
     }
     private var address: some View {
         VStack(spacing: 14) {
-            Text("留空就连三个敌人的服务器。也可以填自己电脑的地址，比如 192.168.1.8。").font(.system(size: 14)).foregroundStyle(Flat.sub)
+            Text("留空就连上桌麻将的服务器。也可以填自己电脑的地址，比如 192.168.1.8。").font(.system(size: 14)).foregroundStyle(Flat.sub)
             TextField("默认服务器", text: $host).font(.system(size: 24, weight: .bold)).multilineTextAlignment(.center).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                 .padding(.horizontal, 16).frame(width: 340, height: 56).background(RoundedRectangle(cornerRadius: 16).fill(Flat.card))
             HStack(spacing: 12) {
@@ -168,7 +168,7 @@ struct RoomView: View {
                     Text(room.code).font(.system(size: 38, weight: .black)).monospacedDigit().tracking(3)
                 }
                 .accessibilityElement(children: .combine)
-                ShareLink(item: "来打\(room.rules.variant.short)！三个敌人房号 \(room.code)。打开游戏，点“好友同桌”，复制这条再点“粘贴”就能坐下。") {
+                ShareLink(item: "来打\(room.rules.variant.short)！上桌麻将房号 \(room.code)。打开游戏，点“好友同桌”，复制这条再点“粘贴”就能坐下。") {
                     Label("发给朋友", systemImage: "square.and.arrow.up").font(.system(size: 15, weight: .bold)).padding(.horizontal, 16).frame(height: 44)
                 }
                 .buttonStyle(FlatButtonStyle(fill: Flat.blue, fg: .white, radius: 22))

@@ -142,19 +142,18 @@ struct Rise: ViewModifier {
     }
 }
 
-/// 图标里那三张牌：0 發、1 中、2 白。敌人脸或者笑脸。
+/// 开场里那三张牌：0 中、1 萬、2 發。
 struct FoeFace: View {
     var index: Int
-    var foe = true
     private static var cache: [String: UIImage] = [:]
-    static func image(_ index: Int, _ foe: Bool) -> UIImage {
-        let n = "\(foe ? "foe" : "friend")_\(index)"
+    static func image(_ index: Int) -> UIImage {
+        let n = "foe_\(index)"
         if let i = cache[n] { return i }
         let i = (Bundle.main.url(forResource: n, withExtension: "png") ?? Bundle.main.url(forResource: n, withExtension: "png", subdirectory: "UI")).flatMap { UIImage(contentsOfFile: $0.path) } ?? UIImage()
         cache[n] = i
         return i
     }
-    var body: some View { Image(uiImage: Self.image(index, foe)).resizable().scaledToFit().accessibilityHidden(true) }
+    var body: some View { Image(uiImage: Self.image(index)).resizable().scaledToFit().accessibilityHidden(true) }
 }
 
 /// 平面按钮：按下去缩一点。
@@ -280,6 +279,7 @@ extension VariantID {
         case .dongbei: return "东北麻将"
         case .fuzhou: return "福州麻将"
         case .guiyang: return "贵阳捉鸡"
+        case .wuxi: return "无锡麻将"
         }
     }
 }

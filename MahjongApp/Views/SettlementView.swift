@@ -107,6 +107,7 @@ struct HandReport: View {
         VStack(alignment: .leading, spacing: 10) {
             verdict
             ForEach(result.wins) { w in win(w) }
+            others
             sheet
             if !result.notes.isEmpty { Text(result.notes.joined(separator: " · ")).font(.system(size: 13, weight: .medium)).foregroundStyle(Flat.sub) }
         }
@@ -137,7 +138,7 @@ struct HandReport: View {
         let e = w.evaluation
         switch rules.scoring {
         case .riichi: return [Riichi.limitName(fan: e.totalFan, fu: e.fu), "\(e.totalFan) 番 \(e.fu) 符"].compactMap { $0 }.joined(separator: " · ")
-        case .shanghai, .fuzhou, .guiyang: return "\(e.pointsPerPayer) 分"
+        case .shanghai, .fuzhou, .guiyang, .wuxi: return "\(e.pointsPerPayer) 分"
         default: return e.totalFan > e.cappedFan ? "\(e.totalFan) \(unit)，封顶 \(e.cappedFan)" : "\(e.cappedFan) \(unit)"
         }
     }
@@ -167,11 +168,27 @@ struct HandReport: View {
                     Text(bird ? "扎鸟" : "抓马").font(.system(size: 13, weight: .heavy)).padding(.trailing, 4)
                     let hit = Set(w.horseHits.map(\.id))
                     ForEach(w.horses) { t in face(t.kind).overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Flat.red, lineWidth: hit.contains(t.id) ? 2 : 0)).opacity(hit.contains(t.id) ? 1 : 0.4) }
-                    Text(w.horsePoints > 0 ? "中 \(w.horsePoints) 个" + (bird ? "，那份翻倍" : "，得分 ×\(w.horsePoints + 1)") : "一个没中").font(.system(size: 13, weight: .semibold)).foregroundStyle(Flat.sub).padding(.leading, 6)
+                    Text(w.horsePoints > 0 ? "中 \(w.horsePoints) 个" + (bird ? "，那份翻倍" : "，加底 1，得分 ×\(w.horsePoints + 1)") : "一个没中").font(.system(size: 13, weight: .semibold)).foregroundStyle(Flat.sub).padding(.leading, 6)
                 }
             }
         }
         .padding(12).background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Flat.card))
+    }
+    /// 没胡的人亮出来的牌。扣着没亮的不列。
+    @ViewBuilder private var others: some View {
+        let open = (0..<4).filter { s in !result.wins.contains { $0.seat == s } && s != 0 && rules.seatsToShow(draw: result.isExhaustiveDraw, tenpai: []).contains(s) && !result.finalHands[s].contains { $0.kind.isHidden } }
+        if !open.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(open, id: \.self) { s in
+                    HStack(spacing: 1.5) {
+                        Text(names[s]).font(.system(size: 14, weight: .heavy)).lineLimit(1).frame(width: 64, alignment: .leading)
+                        ForEach(result.finalMelds[s]) { m in HStack(spacing: 0) { ForEach(m.tiles) { t in face(t.kind) } }.padding(.trailing, 5) }
+                        ForEach(result.finalHands[s].sortedForHand(wildcard: wild)) { t in face(t.kind) }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading).padding(12).background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Flat.card))
+        }
     }
     private func face(_ k: TileKind) -> some View {
         Image(uiImage: TileFaceRenderer.uiImage(k)).resizable().frame(width: 25, height: 34).clipShape(RoundedRectangle(cornerRadius: 4))
@@ -186,7 +203,7 @@ struct HandReport: View {
             Divider()
             row("本局", result.deltas.map(signed), colors: result.deltas.map(tone), bold: true)
             Divider()
-            row("现有", scores.map(String.init), bold: true)
+            row("累计", scores.map(signed), colors: scores.map(tone), bold: true)
         }
         .padding(.horizontal, 14).padding(.vertical, 4).background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Flat.card))
     }
@@ -322,7 +339,6 @@ struct RankView: View {
                     if let m = medal(s) { Text(m).font(.system(size: 12, weight: .bold)).foregroundStyle(Flat.blue).padding(.horizontal, 9).padding(.vertical, 4).background(Capsule().fill(Flat.blue.opacity(0.1))) }
                     VStack(alignment: .trailing, spacing: 0) {
                         Text(signed(total[s] - log.start)).font(.system(size: 24, weight: .black)).monospacedDigit().foregroundStyle(tone(total[s] - log.start))
-                        Text("剩 \(total[s])").font(.system(size: 12, weight: .semibold)).monospacedDigit().foregroundStyle(Flat.sub)
                     }
                 }
                 .padding(.horizontal, 16).frame(height: 47).background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Flat.card).overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Flat.blue, lineWidth: s == 0 ? 2 : 0)))

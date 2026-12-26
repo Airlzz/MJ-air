@@ -315,8 +315,8 @@ enum RoomBuilder {
             light.position = [0, top + 0.0125, r - 0.009]
             holder.addChild(light)
             lights.append(light)
-            let label = ModelEntity(mesh: .generatePlane(width: 0.024, depth: 0.024, cornerRadius: 0.004), materials: [UnlitMaterial(color: .white)])
-            label.position = [0, top + 0.0012, r + 0.020]
+            let label = ModelEntity(mesh: .generatePlane(width: 0.021, depth: 0.021, cornerRadius: 0.004), materials: [UnlitMaterial(color: .white)])
+            label.position = [0, top + 0.0012, r + 0.0125]
             holder.addChild(label)
             labels.append(label)
         }

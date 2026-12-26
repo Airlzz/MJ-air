@@ -159,7 +159,7 @@ public final class Room {
         number(p)
         announce()
         guard playing, let g = game, let start, !mask.isEmpty else { return }
-        let lens = SeatLens(seat: s, mask: mask)
+        let lens = SeatLens(seat: s, mask: mask, rules: rules)
         p.send(.snapshot(lens.snapshot(g, start: start), scores: lens.rotate(g.players.map(\.score)), waits: waits(s)))
         p.sendNew(.ledger(log.seen(from: s), rounds: rules.totalRounds))
         if let v = vote { p.sendNew(.ballot(ballot(v, for: s))) }
@@ -198,7 +198,7 @@ public final class Room {
         case .start: if host === p, !playing { begin() }
         case .decide(let turn, let d):
             guard let a = asks[s], a.id == turn, let g = game else { return }
-            guard let real = SeatLens(seat: s, mask: mask).decision(d, hand: g.players[s].hand) else { p.send(.error("这张牌现在不能打")); return }
+            guard let real = SeatLens(seat: s, mask: mask, rules: rules).decision(d, hand: g.players[s].hand) else { p.send(.error("这张牌现在不能打")); return }
             misses[s] = 0
             answer(s, real)
         case .seen(let n): seen[s] = max(seen[s], n); tickSeen()
@@ -337,12 +337,9 @@ public final class Room {
     }
 
     private func showing(_ r: HandResult) -> Set<Int> {
-        guard r.isExhaustiveDraw, let g = game else { return [] }
-        switch rules.scoring {
-        case .sichuan, .guiyang: return [0, 1, 2, 3]
-        case .riichi: return Set((0..<4).filter { s in g.players[s].ready || r.notes.contains { $0.hasPrefix("听牌") && $0.contains(g.players[s].name) } })
-        default: return []
-        }
+        guard let g = game else { return [] }
+        let tenpai = Set((0..<4).filter { s in g.players[s].ready || r.notes.contains { $0.hasPrefix("听牌") && $0.contains(g.players[s].name) } })
+        return rules.seatsToShow(draw: r.isExhaustiveDraw, tenpai: tenpai)
     }
     private func broadcast(_ events: [GameEvent]) {
         guard let g = game, !events.isEmpty else { return }
@@ -350,7 +347,7 @@ public final class Room {
         var show = Set<Int>()
         for case .handEnded(let r) in events { show = showing(r) }
         for s in humans where players[s]!.online {
-            let lens = SeatLens(seat: s, mask: mask)
+            let lens = SeatLens(seat: s, mask: mask, rules: rules)
             players[s]!.send(.batch(NetBatch(seq: seq, events: events.map { lens.event($0, showHands: show) }, scores: lens.rotate(g.players.map(\.score)), waits: waits(s))))
         }
     }
@@ -429,7 +426,7 @@ public final class Room {
                 return (try? g.submit(.discard(d), seat: s)) ?? []
             }
             if isHuman(s) {
-                let lens = SeatLens(seat: s, mask: mask), miss = g.players[s].missingSuit
+                let lens = SeatLens(seat: s, mask: mask, rules: rules), miss = g.players[s].missingSuit
                 let clear = miss.flatMap { m in g.players[s].hand.contains { $0.kind.suit == m } ? m : nil }
                 for _ in 0..<3 {
                     guard let d = await ask(s, .turn(lens.options(o), mustClearSuit: clear), pace.turn ?? Double(rules.turnTime)) else { break }
@@ -447,7 +444,7 @@ public final class Room {
             return await collect(w.waiting) { s in
                 let opts = w.options[s] ?? []
                 if self.isHuman(s) {
-                    if let d = await self.ask(s, .claim(tile: SeatLens(seat: s, mask: self.mask).open(w.tile), options: opts), self.pace.claim), let e = try? g.submit(d, seat: s) { return e }
+                    if let d = await self.ask(s, .claim(tile: SeatLens(seat: s, mask: self.mask, rules: self.rules).open(w.tile), options: opts), self.pace.claim), let e = try? g.submit(d, seat: s) { return e }
                     // 超时没反应：能胡就替他胡，别的都算过
                     return (try? g.submit(opts.contains(.win) ? .claim(.win) : .pass, seat: s)) ?? []
                 }
@@ -479,7 +476,7 @@ public final class Hub {
 
     public init(pace: Pace = Pace(), matchWait: Double = 15) { self.pace = pace; self.matchWait = matchWait }
 
-    /// 只认玩法、底分、抓马，别的规则字段一律用预设，客户端改不了规则。
+    /// 只认玩法、抓马和几个开关，别的规则字段一律用预设，客户端改不了规则。
     static func clean(_ r: RuleSet) -> RuleSet { RuleSet.sanitized(r) }
 
     /// 新连接的第一条消息必须是 hello。
